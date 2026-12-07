@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Enable MFA – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  {% if secret %}
+    <h1>Enable MFA</h1>
+    <p>Scan the QR code with your authenticator app, or enter this secret manually:</p>
+    <pre class="mfa-secret">{{ secret }}</pre>
+    <p><img src="{{ qr }}" alt="MFA QR code" width="200" height="200"></p>
+    <p>Then enter the current 6-digit code to confirm.</p>
+    <form method="post" action="{{ url_for('auth.mfa_setup_submit') }}" class="form">
+      {{ form.hidden_tag() }}
+      <label>
+        6-digit code
+        {{ form.code(size=6) }}
+        {% for err in form.code.errors %}<span class="field-error">{{ err }}</span>{% endfor %}
+      </label>
+      <button type="submit">Enable MFA</button>
+    </form>
+  {% elif codes %}
+    <h1>MFA enabled</h1>
+    <p>Save these recovery codes now. Each can be used once if you lose your authenticator.</p>
+    <ul class="recovery-codes">
+      {% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}
+    </ul>
+    <p><a href="{{ url_for('auth.dashboard') }}">Go to dashboard</a></p>
+  {% endif %}
+{% endblock %}

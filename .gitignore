@@ -1,0 +1,19 @@
+# Environment
+.env
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Model packages (large files)
+model_store/**/*.pkl
+model_store/**/*.pt
+model_store/**/*.bin
+model_store/**/*.safetensors
+model_store/**/*.onnx

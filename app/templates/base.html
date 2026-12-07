@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ML-WAF Test Bench{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="{{ url_for('main.home') }}">ML-WAF Test Bench</a>
+    <nav class="site-nav">
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('auth.dashboard') }}">Dashboard</a>
+        {% if not current_user.mfa_enabled %}
+          <a href="{{ url_for('auth.mfa_setup_page') }}">Enable MFA</a>
+        {% endif %}
+        {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.users_page') }}">Admin</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('auth.logout_submit') }}" class="inline-form">
+          {{ logout_form.hidden_tag() if logout_form else "" }}
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="link-button">Log out</button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('auth.login_page') }}">Log in</a>
+        <a href="{{ url_for('auth.register_page') }}">Register</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="site-main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <ul class="flashes">
+          {% for category, msg in messages %}
+            <li class="flash flash-{{ category }}">{{ msg }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <span>Local use only.</span>
+  </footer>
+</body>
+</html>

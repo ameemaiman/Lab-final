@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Verify code – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Two-step verification</h1>
+  <p>Enter the 6-digit code from your authenticator app, or a recovery code.</p>
+  <form method="post" action="{{ url_for('auth.login_mfa_submit') }}" class="form">
+    {{ form.hidden_tag() }}
+    <label>
+      Code
+      {{ form.code(size=16) }}
+      {% for err in form.code.errors %}<span class="field-error">{{ err }}</span>{% endfor %}
+    </label>
+    <button type="submit">Verify</button>
+  </form>
+{% endblock %}

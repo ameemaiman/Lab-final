@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Register – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Register</h1>
+  <form method="post" action="{{ url_for('auth.register_submit') }}" class="form">
+    {{ form.hidden_tag() }}
+    <label>
+      Username
+      {{ form.username(size=32) }}
+      {% for err in form.username.errors %}<span class="field-error">{{ err }}</span>{% endfor %}
+    </label>
+    <label>
+      Password
+      {{ form.password(size=32) }}
+      {% for err in form.password.errors %}<span class="field-error">{{ err }}</span>{% endfor %}
+    </label>
+    <label>
+      Confirm password
+      {{ form.confirm(size=32) }}
+      {% for err in form.confirm.errors %}<span class="field-error">{{ err }}</span>{% endfor %}
+    </label>
+    <button type="submit">Register</button>
+  </form>
+  <p>Already have an account? <a href="{{ url_for('auth.login_page') }}">Log in</a>.</p>
+{% endblock %}

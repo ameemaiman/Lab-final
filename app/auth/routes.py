@@ -1,0 +1,373 @@
+"""Registration, login, MFA and logout routes."""
+
+from datetime import datetime, timedelta, timezone
+
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_login import current_user, login_required, login_user, logout_user
+
+from ..extensions import db
+from ..models import RecoveryCode, User
+from .forms import (
+    LoginForm,
+    LogoutForm,
+    MfaSetupConfirmForm,
+    MfaVerifyForm,
+    RegisterForm,
+)
+from .mfa import (
+    decrypt_secret,
+    encrypt_secret,
+    generate_recovery_codes,
+    hash_recovery_code,
+    new_totp_secret,
+    provisioning_uri,
+    qr_data_uri,
+    verify_totp,
+)
+from .security import (
+    dummy_verify,
+    hash_password,
+    needs_rehash,
+    validate_password,
+    verify_password,
+)
+
+bp = Blueprint("auth", __name__)
+
+LOCKOUT_THRESHOLD = 5
+LOCKOUT_DURATION = timedelta(minutes=15)
+
+
+def _now() -> datetime:
+    """Return the current UTC time."""
+    return datetime.now(timezone.utc)
+
+
+def _touch_last_seen() -> None:
+    """Record activity time for idle-timeout enforcement."""
+    session["last_seen"] = _now().isoformat()
+
+
+def _clear_pending() -> None:
+    """Remove the pending-MFA session keys."""
+    for key in ("pending_user_id", "pending_started"):
+        session.pop(key, None)
+
+
+@bp.before_app_request
+def _enforce_idle_timeout():
+    """Log out authenticated users who have been idle too long."""
+    if not current_user.is_authenticated:
+        return None
+    last_seen_raw = session.get("last_seen")
+    now = _now()
+    if last_seen_raw:
+        try:
+            last_seen = datetime.fromisoformat(last_seen_raw)
+        except ValueError:
+            last_seen = None
+        if last_seen and (
+            now - last_seen
+        ).total_seconds() > current_app.config["IDLE_TIMEOUT_SECONDS"]:
+            logout_user()
+            session.clear()
+            flash("Session expired. Please log in again.", "warning")
+            return redirect(url_for("auth.login_page"))
+    _touch_last_seen()
+    return None
+
+
+@bp.get("/register")
+def register_page():
+    """Show the registration form."""
+    return render_template("auth/register.html", form=RegisterForm())
+
+
+@bp.post("/register")
+def register_submit():
+    """Create a new user with an Argon2id hash."""
+    form = RegisterForm()
+    if not form.validate_on_submit():
+        return render_template("auth/register.html", form=form), 400
+
+    username = form.username.data.strip()
+    password = form.password.data
+
+    if form.password.data != form.confirm.data:
+        flash("Passwords do not match.", "error")
+        return render_template("auth/register.html", form=form), 400
+
+    pwd_error = validate_password(password, username)
+    if pwd_error:
+        flash(pwd_error, "error")
+        return render_template("auth/register.html", form=form), 400
+
+    if db.session.execute(
+        db.select(User).filter_by(username=username)
+    ).scalar_one_or_none():
+        flash("That username is already taken.", "error")
+        return render_template("auth/register.html", form=form), 400
+
+    user = User(
+        username=username,
+        password_hash=hash_password(password, current_app.config["PASSWORD_PEPPER"]),
+        role="analyst",
+    )
+    db.session.add(user)
+    db.session.commit()
+
+    flash("Account created. Please log in.", "success")
+    return redirect(url_for("auth.login_page"))
+
+
+@bp.get("/login")
+def login_page():
+    """Show the first-step login form."""
+    return render_template("auth/login.html", form=LoginForm())
+
+
+@bp.post("/login")
+def login_submit():
+    """Verify username+password; then either go to MFA or finish login."""
+    form = LoginForm()
+    if not form.validate_on_submit():
+        return render_template("auth/login.html", form=form), 400
+
+    username = form.username.data.strip()
+    password = form.password.data
+    generic = "Invalid username or password."
+
+    user = db.session.execute(
+        db.select(User).filter_by(username=username)
+    ).scalar_one_or_none()
+
+    if user is None:
+        dummy_verify(current_app.config["PASSWORD_PEPPER"])
+        flash(generic, "error")
+        return render_template("auth/login.html", form=form), 401
+
+    if user.is_locked() or not user.is_active:
+        flash(generic, "error")
+        return render_template("auth/login.html", form=form), 401
+
+    if not verify_password(
+        password, user.password_hash, current_app.config["PASSWORD_PEPPER"]
+    ):
+        user.failed_login_count = (user.failed_login_count or 0) + 1
+        if user.failed_login_count >= LOCKOUT_THRESHOLD:
+            user.locked_until = _now() + LOCKOUT_DURATION
+            user.failed_login_count = 0
+        db.session.commit()
+        flash(generic, "error")
+        return render_template("auth/login.html", form=form), 401
+
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(
+            password, current_app.config["PASSWORD_PEPPER"]
+        )
+    user.failed_login_count = 0
+    user.locked_until = None
+    db.session.commit()
+
+    if user.mfa_enabled:
+        session.clear()
+        session["pending_user_id"] = user.id
+        session["pending_started"] = _now().isoformat()
+        return redirect(url_for("auth.login_mfa_page"))
+
+    # No MFA: finish login now.
+    session.clear()
+    login_user(user)
+    user.last_login_at = _now()
+    db.session.commit()
+    _touch_last_seen()
+    return redirect(url_for("auth.dashboard"))
+
+
+@bp.get("/login/mfa")
+def login_mfa_page():
+    """Show the second-step login form; requires a valid pending session."""
+    if "pending_user_id" not in session:
+        flash("Please log in with your password first.", "warning")
+        return redirect(url_for("auth.login_page"))
+    return render_template("auth/mfa_verify.html", form=MfaVerifyForm())
+
+
+@bp.post("/login/mfa")
+def login_mfa_submit():
+    """Verify TOTP or recovery code for a pending user."""
+    if "pending_user_id" not in session:
+        flash("Please log in with your password first.", "warning")
+        return redirect(url_for("auth.login_page"))
+
+    started_raw = session.get("pending_started")
+    try:
+        started = datetime.fromisoformat(started_raw) if started_raw else None
+    except ValueError:
+        started = None
+    if not started or (_now() - started).total_seconds() > current_app.config["MFA_PENDING_LIFETIME"]:
+        _clear_pending()
+        flash("Verification window expired. Please log in again.", "warning")
+        return redirect(url_for("auth.login_page"))
+
+    form = MfaVerifyForm()
+    if not form.validate_on_submit():
+        return render_template("auth/mfa_verify.html", form=form), 400
+
+    user = db.session.get(User, session["pending_user_id"])
+    if user is None:
+        _clear_pending()
+        return redirect(url_for("auth.login_page"))
+
+    code = form.code.data.strip()
+    secret = decrypt_secret(user.mfa_secret_encrypted, current_app.config["MFA_ENC_KEY"])
+
+    # Try TOTP first (6 digits), then recovery code.
+    ok = False
+    if code.isdigit() and len(code) == 6:
+        ok, matched_step = verify_totp(secret, code, user.mfa_last_step or -1)
+        if ok:
+            user.mfa_last_step = matched_step
+    if not ok:
+        code_hash = hash_recovery_code(code)
+        rc = db.session.execute(
+            db.select(RecoveryCode).filter_by(
+                user_id=user.id, code_hash=code_hash, used_at=None
+            )
+        ).scalar_one_or_none()
+        if rc is not None:
+            rc.used_at = _now()
+            ok = True
+
+    if not ok:
+        user.failed_login_count = (user.failed_login_count or 0) + 1
+        if user.failed_login_count >= current_app.config["MFA_MAX_ATTEMPTS"]:
+            user.locked_until = _now() + LOCKOUT_DURATION
+            user.failed_login_count = 0
+            _clear_pending()
+        db.session.commit()
+        flash("Invalid code.", "error")
+        return render_template("auth/mfa_verify.html", form=form), 401
+
+    # Success.
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.last_login_at = _now()
+    db.session.commit()
+
+    _clear_pending()
+    session.clear()
+    login_user(user)
+    _touch_last_seen()
+    return redirect(url_for("auth.dashboard"))
+
+
+@bp.post("/logout")
+@login_required
+def logout_submit():
+    """Log out via POST with a CSRF token."""
+    form = LogoutForm()
+    if not form.validate_on_submit():
+        return redirect(url_for("auth.dashboard"))
+    logout_user()
+    session.clear()
+    flash("You have been logged out.", "success")
+    return redirect(url_for("auth.login_page"))
+
+
+@bp.get("/dashboard")
+@login_required
+def dashboard():
+    """Protected page that shows the current user's name and role."""
+    return render_template(
+        "dashboard.html",
+        user=current_user,
+        logout_form=LogoutForm(),
+    )
+
+
+@bp.get("/account/mfa/setup")
+@login_required
+def mfa_setup_page():
+    """Show a fresh secret and QR code for enrolment (only if not yet enabled)."""
+    if current_user.mfa_enabled:
+        flash("MFA is already enabled.", "info")
+        return redirect(url_for("auth.dashboard"))
+
+    secret = new_totp_secret()
+    # Stash the not-yet-confirmed secret in the session so the POST can verify it.
+    session["pending_mfa_secret"] = secret
+    uri = provisioning_uri(secret, current_user.username)
+    return render_template(
+        "auth/mfa_setup.html",
+        form=MfaSetupConfirmForm(),
+        secret=secret,
+        qr=qr_data_uri(uri),
+    )
+
+
+@bp.post("/account/mfa/setup")
+@login_required
+def mfa_setup_submit():
+    """Verify the first TOTP code, then store the encrypted secret and recovery codes."""
+    if current_user.mfa_enabled:
+        flash("MFA is already enabled.", "info")
+        return redirect(url_for("auth.dashboard"))
+
+    secret = session.get("pending_mfa_secret")
+    if not secret:
+        flash("Please start the setup again.", "warning")
+        return redirect(url_for("auth.mfa_setup_page"))
+
+    form = MfaSetupConfirmForm()
+    if not form.validate_on_submit():
+        return (
+            render_template(
+                "auth/mfa_setup.html",
+                form=form,
+                secret=secret,
+                qr=qr_data_uri(provisioning_uri(secret, current_user.username)),
+            ),
+            400,
+        )
+
+    ok, step = verify_totp(secret, form.code.data.strip(), -1)
+    if not ok:
+        flash("That code was not valid. Try again.", "error")
+        return (
+            render_template(
+                "auth/mfa_setup.html",
+                form=form,
+                secret=secret,
+                qr=qr_data_uri(provisioning_uri(secret, current_user.username)),
+            ),
+            400,
+        )
+
+    user = db.session.get(User, current_user.id)
+    user.mfa_enabled = True
+    user.mfa_secret_encrypted = encrypt_secret(
+        secret, current_app.config["MFA_ENC_KEY"]
+    )
+    user.mfa_last_step = step
+
+    # Issue recovery codes, store only their hashes.
+    codes = generate_recovery_codes(current_app.config["RECOVERY_CODE_COUNT"])
+    for c in codes:
+        db.session.add(
+            RecoveryCode(user_id=user.id, code_hash=hash_recovery_code(c))
+        )
+
+    db.session.commit()
+    session.pop("pending_mfa_secret", None)
+    # Show the codes once.
+    return render_template("auth/mfa_setup.html", codes=codes, form=None, secret=None, qr=None)

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Home – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>ML-WAF Test Bench</h1>
+  <p>
+    This platform tests machine-learning web application firewalls against
+    SQL injection using a labelled suite of payloads and benign traffic.
+  </p>
+  <p>Health check: <a href="{{ url_for('main.health') }}">/health</a></p>
+{% endblock %}

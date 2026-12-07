@@ -1,0 +1,64 @@
+:root {
+  --bg: #f7f7f9;
+  --fg: #1c1c1e;
+  --accent: #2f6fed;
+  --muted: #6b6b70;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  line-height: 1.5;
+}
+
+.site-header {
+  padding: 1rem 2rem;
+  border-bottom: 1px solid #e3e3e6;
+  background: #fff;
+}
+
+.brand {
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.site-main {
+  max-width: 960px;
+  margin: 2rem auto;
+  padding: 0 1.5rem;
+}
+
+.site-footer {
+  max-width: 960px;
+  margin: 2rem auto;
+  padding: 1rem 1.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+h1 { font-size: 1.75rem; }
+a { color: var(--accent); }
+.site-nav { display: flex; gap: 1rem; align-items: center; float: right; }
+.site-nav a { text-decoration: none; }
+.inline-form { display: inline; }
+.link-button { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
+.form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 24rem; }
+.form label { display: flex; flex-direction: column; gap: 0.25rem; }
+.form input { padding: 0.4rem; border: 1px solid #ccc; border-radius: 4px; }
+.form button { align-self: flex-start; padding: 0.5rem 1rem; background: var(--accent); color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+.flashes { list-style: none; padding: 0; margin: 0 0 1rem 0; }
+.flash { padding: 0.5rem 0.75rem; border-radius: 4px; margin-bottom: 0.5rem; }
+.flash-error { background: #fde8e8; color: #842029; }
+.flash-warning { background: #fff3cd; color: #856404; }
+.flash-success { background: #d1e7dd; color: #0f5132; }
+.field-error { color: #842029; font-size: 0.85rem; }
+.data-table { width: 100%; border-collapse: collapse; }
+.data-table th, .data-table td { padding: 0.4rem 0.6rem; border-bottom: 1px solid #e3e3e6; text-align: left; }
+.mfa-secret { font-family: monospace; background: #f2f2f4; padding: 0.5rem; display: inline-block; }
+.recovery-codes { list-style: none; padding: 0; }
+.recovery-codes code { font-family: monospace; }

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Users – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Users</h1>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>ID</th><th>Username</th><th>Role</th><th>Active</th>
+        <th>Locked until</th><th>MFA</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+        <tr>
+          <td>{{ u.id }}</td>
+          <td>{{ u.username }}</td>
+          <td>{{ u.role }}</td>
+          <td>{{ "yes" if u.active else "no" }}</td>
+          <td>{{ u.locked_until or "" }}</td>
+          <td>{{ "on" if u.mfa_enabled else "off" }}</td>
+          <td>
+            <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline-form">
+              {{ role_form.hidden_tag() }}
+              <input type="hidden" name="role" value="{{ 'analyst' if u.role == 'admin' else 'admin' }}">
+              <button type="submit">Make {{ 'analyst' if u.role == 'admin' else 'admin' }}</button>
+            </form>
+            <form method="post" action="{{ url_for('admin.unlock_user', user_id=u.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit">Unlock</button>
+            </form>
+            <form method="post" action="{{ url_for('admin.disable_user', user_id=u.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit">Disable</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Dashboard</h1>
+  <p>Welcome, <strong>{{ user.username }}</strong>. Your role: <strong>{{ user.role }}</strong>.</p>
+  <form method="post" action="{{ url_for('auth.logout_submit') }}" class="form">
+    {{ logout_form.hidden_tag() }}
+    <button type="submit">Log out</button>
+  </form>
+{% endblock %}
