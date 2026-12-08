@@ -9,7 +9,7 @@ from ..auth.decorators import role_required
 from ..auth.forms import RoleChangeForm
 from ..extensions import db
 from ..models import User
-
+from ..audit.service import log_event
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
@@ -42,6 +42,7 @@ def change_role(user_id: int):
     if user is None:
         abort(404)
     user.role = form.role.data
+    log_event("role_changed", user_id=user.id, details={"new_role": user.role})
     db.session.commit()
     flash(f"Role of {user.username} changed to {user.role}.", "success")
     return redirect(url_for("admin.users_page"))
@@ -57,6 +58,7 @@ def unlock_user(user_id: int):
         abort(404)
     user.locked_until = None
     user.failed_login_count = 0
+    log_event("user_unlocked", user_id=user.id, details={})
     db.session.commit()
     flash(f"{user.username} unlocked.", "success")
     return redirect(url_for("admin.users_page"))
@@ -74,6 +76,7 @@ def disable_user(user_id: int):
     if user is None:
         abort(404)
     user.active = False
+    log_event("user_disabled", user_id=user.id, details={})
     db.session.commit()
     flash(f"{user.username} disabled.", "success")
     return redirect(url_for("admin.users_page"))

@@ -14,6 +14,7 @@ from flask import (
 )
 from flask_login import current_user, login_required, login_user, logout_user
 
+from ..audit.service import log_event
 from ..extensions import db
 from ..models import RecoveryCode, User
 from .forms import (
@@ -123,6 +124,8 @@ def register_submit():
         role="analyst",
     )
     db.session.add(user)
+    db.session.flush()  # assign user.id so the audit row can reference it
+    log_event("register", user_id=user.id, details={"username": username})
     db.session.commit()
 
     flash("Account created. Please log in.", "success")
@@ -152,10 +155,18 @@ def login_submit():
 
     if user is None:
         dummy_verify(current_app.config["PASSWORD_PEPPER"])
+        log_event("login_failed", user_id=None, details={"reason": "unknown_user"})
+        db.session.commit()
         flash(generic, "error")
         return render_template("auth/login.html", form=form), 401
 
     if user.is_locked() or not user.is_active:
+        log_event(
+            "login_failed",
+            user_id=user.id,
+            details={"reason": "locked_or_inactive"},
+        )
+        db.session.commit()
         flash(generic, "error")
         return render_template("auth/login.html", form=form), 401
 
@@ -163,9 +174,19 @@ def login_submit():
         password, user.password_hash, current_app.config["PASSWORD_PEPPER"]
     ):
         user.failed_login_count = (user.failed_login_count or 0) + 1
+        log_event(
+            "login_failed",
+            user_id=user.id,
+            details={"reason": "bad_password"},
+        )
         if user.failed_login_count >= LOCKOUT_THRESHOLD:
             user.locked_until = _now() + LOCKOUT_DURATION
             user.failed_login_count = 0
+            log_event(
+                "account_locked",
+                user_id=user.id,
+                details={"until": user.locked_until.isoformat()},
+            )
         db.session.commit()
         flash(generic, "error")
         return render_template("auth/login.html", form=form), 401
@@ -188,6 +209,7 @@ def login_submit():
     session.clear()
     login_user(user)
     user.last_login_at = _now()
+    log_event("login_success", user_id=user.id, details={"mfa": "none"})
     db.session.commit()
     _touch_last_seen()
     return redirect(url_for("auth.dashboard"))
@@ -214,7 +236,11 @@ def login_mfa_submit():
         started = datetime.fromisoformat(started_raw) if started_raw else None
     except ValueError:
         started = None
-    if not started or (_now() - started).total_seconds() > current_app.config["MFA_PENDING_LIFETIME"]:
+    if (
+        not started
+        or (_now() - started).total_seconds()
+        > current_app.config["MFA_PENDING_LIFETIME"]
+    ):
         _clear_pending()
         flash("Verification window expired. Please log in again.", "warning")
         return redirect(url_for("auth.login_page"))
@@ -229,10 +255,13 @@ def login_mfa_submit():
         return redirect(url_for("auth.login_page"))
 
     code = form.code.data.strip()
-    secret = decrypt_secret(user.mfa_secret_encrypted, current_app.config["MFA_ENC_KEY"])
+    secret = decrypt_secret(
+        user.mfa_secret_encrypted, current_app.config["MFA_ENC_KEY"]
+    )
 
     # Try TOTP first (6 digits), then recovery code.
     ok = False
+    used_recovery_id = None
     if code.isdigit() and len(code) == 6:
         ok, matched_step = verify_totp(secret, code, user.mfa_last_step or -1)
         if ok:
@@ -246,22 +275,40 @@ def login_mfa_submit():
         ).scalar_one_or_none()
         if rc is not None:
             rc.used_at = _now()
+            used_recovery_id = rc.id
             ok = True
 
     if not ok:
         user.failed_login_count = (user.failed_login_count or 0) + 1
+        log_event("mfa_failed", user_id=user.id, details={})
         if user.failed_login_count >= current_app.config["MFA_MAX_ATTEMPTS"]:
             user.locked_until = _now() + LOCKOUT_DURATION
             user.failed_login_count = 0
             _clear_pending()
+            log_event(
+                "account_locked",
+                user_id=user.id,
+                details={"until": user.locked_until.isoformat()},
+            )
         db.session.commit()
         flash("Invalid code.", "error")
         return render_template("auth/mfa_verify.html", form=form), 401
 
     # Success.
+    if used_recovery_id is not None:
+        log_event(
+            "recovery_code_used",
+            user_id=user.id,
+            details={"code_id": used_recovery_id},
+        )
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = _now()
+    log_event(
+        "login_success",
+        user_id=user.id,
+        details={"mfa": "recovery" if used_recovery_id else "totp"},
+    )
     db.session.commit()
 
     _clear_pending()
@@ -278,6 +325,8 @@ def logout_submit():
     form = LogoutForm()
     if not form.validate_on_submit():
         return redirect(url_for("auth.dashboard"))
+    log_event("logout", user_id=current_user.id, details={})
+    db.session.commit()
     logout_user()
     session.clear()
     flash("You have been logged out.", "success")
@@ -367,7 +416,10 @@ def mfa_setup_submit():
             RecoveryCode(user_id=user.id, code_hash=hash_recovery_code(c))
         )
 
+    log_event("mfa_enabled", user_id=user.id, details={})
     db.session.commit()
     session.pop("pending_mfa_secret", None)
     # Show the codes once.
-    return render_template("auth/mfa_setup.html", codes=codes, form=None, secret=None, qr=None)
+    return render_template(
+        "auth/mfa_setup.html", codes=codes, form=None, secret=None, qr=None
+    )

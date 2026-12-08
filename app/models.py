@@ -68,6 +68,20 @@ class RecoveryCode(db.Model):
 
     user = db.relationship("User", backref="recovery_codes")
 
+class AuditLog(db.Model):
+    """One row per security event; rows are chained by SHA-256 hashes."""
+
+    __tablename__ = "audit_log"
+
+    id = db.Column(db.Integer, primary_key=True)
+    timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    event_type = db.Column(db.String(64), nullable=False, index=True)
+    ip_address = db.Column(db.String(64), nullable=True)
+    details = db.Column(db.Text, nullable=True)      # canonical JSON, no secrets
+    prev_hash = db.Column(db.String(64), nullable=False)
+    entry_hash = db.Column(db.String(64), nullable=False, unique=True)
+
 
 @login_manager.user_loader
 def load_user(user_id: str):

@@ -18,6 +18,9 @@
         {% if current_user.role == 'admin' %}
           <a href="{{ url_for('admin.users_page') }}">Admin</a>
         {% endif %}
+        {% if current_user.role == 'admin' and current_user.mfa_enabled %}
+          <a href="{{ url_for('audit.list_events') }}">Audit</a>
+        {% endif %}
         <form method="post" action="{{ url_for('auth.logout_submit') }}" class="inline-form">
           {{ logout_form.hidden_tag() if logout_form else "" }}
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Audit log – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Audit log</h1>
+
+  {% if last_verified %}
+    {% if last_verified.ok %}
+      <p class="flash flash-success">Last verification: chain intact.</p>
+    {% else %}
+      <p class="flash flash-error">Last verification: chain broken at entry id {{ last_verified.first_bad_id }}.</p>
+    {% endif %}
+  {% endif %}
+
+  <form method="post" action="{{ url_for('audit.verify') }}" class="inline-form" style="margin-bottom:1rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Verify chain</button>
+  </form>
+
+  <form method="get" action="{{ url_for('audit.list_events') }}" class="form" style="flex-direction:row; align-items:end; gap:0.5rem; max-width:36rem;">
+    <label style="flex-direction:row; align-items:center; gap:0.5rem;">
+      Filter event type
+      <select name="event_type">
+        <option value="">(all)</option>
+        {% for t in all_types %}
+          <option value="{{ t }}" {% if t == event_type %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+
+  <p>Showing page {{ page }} ({{ total }} entries total).</p>
+
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>id</th><th>time (UTC)</th><th>user</th><th>event</th>
+        <th>ip</th><th>details</th><th>entry hash</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ r.id }}</td>
+          <td>{{ r.timestamp }}</td>
+          <td>{{ users.get(r.user_id, r.user_id or "—") }}</td>
+          <td><code>{{ r.event_type }}</code></td>
+          <td>{{ r.ip_address or "—" }}</td>
+          <td><code>{{ r.details }}</code></td>
+          <td title="{{ r.entry_hash }}">{{ r.entry_hash[:12] }}…</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% set last_page = ((total - 1) // page_size) + 1 if total else 1 %}
+  <p>
+    {% if page > 1 %}
+      <a href="{{ url_for('audit.list_events', event_type=event_type, page=page-1) }}">« Newer</a>
+    {% endif %}
+    {% if page < last_page %}
+      <a href="{{ url_for('audit.list_events', event_type=event_type, page=page+1) }}">Older »</a>
+    {% endif %}
+  </p>
+{% endblock %}

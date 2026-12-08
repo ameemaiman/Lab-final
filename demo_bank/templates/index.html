@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Demo Bank (deliberately vulnerable)</h1>
+  <p>This app is a target for the ML-WAF test bench. It contains intentional
+     SQL injection flaws in vulnerable mode. Use synthetic data only.</p>
+  <p>Try: <a href="{{ url_for('login_form') }}">Log in</a> or
+     <a href="{{ url_for('search_html') }}">Search transactions</a>.</p>
+{% endblock %}

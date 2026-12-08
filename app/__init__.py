@@ -34,12 +34,14 @@ def create_app(config_name: str | None = None) -> Flask:
     from . import models  # noqa: F401  (registers user_loader)
 
     from .admin import bp as admin_bp
+    from .audit import bp as audit_bp
     from .auth import bp as auth_bp
     from .routes import bp as main_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(audit_bp)
 
     # Admin must have MFA enabled before using the app.
     @app.before_request

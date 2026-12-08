@@ -1,0 +1,19 @@
+"""demo_bank/run.py refuses to start on a non-localhost host."""
+
+import os
+import subprocess
+import sys
+
+
+def test_run_refuses_non_localhost():
+    env = dict(os.environ)
+    env["BANK_HOST"] = "0.0.0.0"
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.path.insert(0, '.'); "
+         "from demo_bank.run import main; sys.exit(main())"],
+        capture_output=True, text=True, env=env, timeout=10,
+        cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    )
+    assert proc.returncode == 1
+    assert "127.0.0.1" in (proc.stderr + proc.stdout)

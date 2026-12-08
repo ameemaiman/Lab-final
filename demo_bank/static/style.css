@@ -1,0 +1,8 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f7f7f9; color: #1c1c1e; }
+.banner { background: #fde8e8; color: #842029; padding: 0.5rem 1rem; font-weight: 600; }
+nav { padding: 0.5rem 1rem; background: #fff; border-bottom: 1px solid #e3e3e6; }
+nav a { margin-right: 1rem; color: #2f6fed; text-decoration: none; }
+main { max-width: 820px; margin: 1.5rem auto; padding: 0 1rem; }
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+th, td { padding: 0.4rem 0.6rem; border-bottom: 1px solid #e3e3e6; text-align: left; }
+.error { color: #842029; font-family: monospace; }

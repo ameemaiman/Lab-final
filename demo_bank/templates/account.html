@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Account</h1>
+  <p>Logged in as <strong>{{ user["full_name"] }}</strong> ({{ user["username"] }}).</p>
+  <table>
+    <thead><tr><th>number</th><th>balance</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+        <tr><td>{{ r["number"] }}</td><td>{{ r["balance"] }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

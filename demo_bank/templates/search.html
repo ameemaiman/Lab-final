@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Search transactions</h1>
+  <form method="get" action="{{ url_for('search_html') }}">
+    <label>Query <input name="q" value="{{ q }}"></label>
+    <button type="submit">Search</button>
+  </form>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <table>
+    <thead><tr><th>id</th><th>amount</th><th>description</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ r["id"] }}</td>
+          <td>{{ r["amount"] }}</td>
+          <td>{{ r["description"] }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}
