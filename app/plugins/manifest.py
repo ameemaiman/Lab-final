@@ -6,11 +6,13 @@ from typing import Any
 import yaml
 
 ALLOWED_TYPES = {"builtin", "sklearn_pipeline", "hf_transformer", "onnx", "llm_prompt"}
+# Find ALLOWED_KEYS and replace it with this:
 ALLOWED_KEYS = {
     "name", "version", "type", "description", "file", "malicious_label",
     "threshold", "max_length", "sklearn_version", "trained_on", "rule",
     "backend", "base_url", "model_name", "system_prompt", "prompt_template",
     "temperature", "max_tokens", "timeout_seconds", "allow_remote", "test",
+    "tokenizer_file", "input_names", "output_names", "backend_type"
 }
 
 

@@ -1,11 +1,12 @@
 """Load adapters based on the manifest type."""
-
 from .base import BaseAdapter
 from .builtin import AllowAllAdapter, KeywordAdapter
-
+from .adapters.sklearn_adapter import SklearnAdapter
+from .adapters.hf_adapter import HFAdapter
+from .adapters.llm_adapter import LLMAdapter
+from .adapters.onnx_adapter import OnnxAdapter
 
 def get_adapter(manifest: dict, package_dir: str) -> BaseAdapter:
-    """Instantiate and load the adapter for a manifest."""
     m_type = manifest.get("type")
     adapter: BaseAdapter
 
@@ -17,8 +18,14 @@ def get_adapter(manifest: dict, package_dir: str) -> BaseAdapter:
             adapter = AllowAllAdapter()
         else:
             raise ValueError(f"Unknown built-in rule: {rule}")
-    elif m_type in ("sklearn_pipeline", "hf_transformer", "onnx", "llm_prompt"):
-        raise NotImplementedError("adapter arrives in Module 11")
+    elif m_type == "sklearn_pipeline":
+        adapter = SklearnAdapter()
+    elif m_type == "hf_transformer":
+        adapter = HFAdapter()
+    elif m_type == "llm_prompt":
+        adapter = LLMAdapter()
+    elif m_type == "onnx":
+        adapter = OnnxAdapter()
     else:
         raise ValueError(f"Unknown manifest type: {m_type}")
 
