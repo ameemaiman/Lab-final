@@ -8,3 +8,7 @@ pytest==8.3.2
 pyotp==2.9.0
 qrcode[pil]==7.4.2
 cryptography==43.0.1
+
+PyYAML==6.0.3
+py -m pip install requests
+scikit-learn==1.9.1

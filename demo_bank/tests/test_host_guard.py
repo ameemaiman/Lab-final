@@ -17,3 +17,18 @@ def test_run_refuses_non_localhost():
     )
     assert proc.returncode == 1
     assert "127.0.0.1" in (proc.stderr + proc.stdout)
+
+
+def test_seed_module_runs_as_main(tmp_path):
+    db_file = tmp_path / "cli_bank.db"
+    env = dict(os.environ)
+    env["BANK_DB_PATH"] = str(db_file)
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    proc = subprocess.run(
+        [sys.executable, "-m", "demo_bank.seed"],
+        capture_output=True, text=True, env=env, timeout=10,
+        cwd=repo_root,
+    )
+    assert proc.returncode == 0
+    assert "Seeded demo bank" in proc.stdout
+    assert db_file.exists() and db_file.stat().st_size > 0

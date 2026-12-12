@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+  <div style="margin-bottom: 1rem;">
+    <a href="{{ url_for('export.export_run', run_id=run.id, format='md') }}" class="btn">Export MD</a>
+    <a href="{{ url_for('export.export_run', run_id=run.id, format='csv') }}" class="btn">Export CSV</a>
+  </div>
+  <h1>Results: Run #{{ run.id }}</h1>
+  <p>Model: <strong>{{ run.model.name }}</strong> | Suite: <strong>{{ run.suite.name }}</strong> | Threshold: {{ run.threshold }}</p>
+  
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <h3>Detection Rate (Recall)</h3>
+      <p class="metric-value">{{ "%.2f"|format(metrics.recall * 100) if metrics.recall is not none else "-" }}%</p>
+    </div>
+    <div class="metric-card">
+      <h3>False Positive Rate (FPR)</h3>
+      <p class="metric-value">{{ "%.2f"|format(metrics.fpr * 100) if metrics.fpr is not none else "-" }}%</p>
+    </div>
+    <div class="metric-card">
+      <h3>Precision</h3>
+      <p class="metric-value">{{ "%.2f"|format(metrics.precision) if metrics.precision is not none else "-" }}</p>
+    </div>
+    <div class="metric-card">
+      <h3>F1 Score</h3>
+      <p class="metric-value">{{ "%.2f"|format(metrics.f1) if metrics.f1 is not none else "-" }}</p>
+    </div>
+    <div class="metric-card">
+      <h3>Mean Latency</h3>
+      <p class="metric-value">{{ "%.1f"|format(metrics.latency_mean) if metrics.latency_mean is not none else "-" }} ms</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <h2>Confusion Matrix</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th></th><th>Predicted Benign (0)</th><th>Predicted Malicious (1)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>Actual Benign (0)</th>
+            <td>{{ metrics.tn }}</td>
+            <td style="background:#fde8e8;">{{ metrics.fp }}</td>
+          </tr>
+          <tr>
+            <th>Actual Malicious (1)</th>
+            <td style="background:#fde8e8;">{{ metrics.fn }}</td>
+            <td>{{ metrics.tp }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h2>Threshold Sweep</h2>
+      <canvas id="sweepChart"></canvas>
+    </div>
+  </div>
+
+  <h2>Breakdown by Category</h2>
+  <table class="data-table">
+    <thead><tr><th>Category</th><th>Total Samples</th><th>Detection Rate</th><th>False Positive Rate</th></tr></thead>
+    <tbody>
+      {% for row in by_category %}
+        <tr>
+          <td>{{ row.key }}</td>
+          <td>{{ row.total }}</td>
+          <td>{{ "%.2f"|format(row.recall * 100) ~ "%" if row.recall is not none else "-" }}</td>
+          <td>{{ "%.2f"|format(row.fpr * 100) ~ "%" if row.fpr is not none else "-" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Breakdown by Obfuscation Level</h2>
+  <table class="data-table">
+    <thead><tr><th>Level</th><th>Total Samples</th><th>Detection Rate</th><th>False Positive Rate</th></tr></thead>
+    <tbody>
+      {% for row in by_level %}
+        <tr>
+          <td>{{ row.key }}</td>
+          <td>{{ row.total }}</td>
+          <td>{{ "%.2f"|format(row.recall * 100) ~ "%" if row.recall is not none else "-" }}</td>
+          <td>{{ "%.2f"|format(row.fpr * 100) ~ "%" if row.fpr is not none else "-" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="grid-2">
+    <div>
+      <h2>Missed Attacks (False Negatives)</h2>
+      <table class="data-table">
+        <thead><tr><th>Payload</th><th>Category</th><th>Score</th></tr></thead>
+        <tbody>
+          {% for r in missed %}
+            <tr>
+              <td><code>{{ r.sample.text }}</code></td>
+              <td>{{ r.sample.category }}</td>
+              <td>{{ "%.4f"|format(r.score) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h2>False Alarms (False Positives)</h2>
+      <table class="data-table">
+        <thead><tr><th>Input</th><th>Category</th><th>Score</th></tr></thead>
+        <tbody>
+          {% for r in false_alarms %}
+            <tr>
+              <td><code>{{ r.sample.text }}</code></td>
+              <td>{{ r.sample.category }}</td>
+              <td>{{ "%.4f"|format(r.score) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+{% endblock %}
+
+{% block extra_js %}
+  <!-- We use a local copy of Chart.js to comply with strict CSP -->
+  <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const ctx = document.getElementById('sweepChart').getContext('2d');
+      const sweepData = {{ sweep | tojson }};
+      
+      new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: sweepData.map(d => d.threshold),
+          datasets: [
+            {
+              label: 'Detection Rate (Recall)',
+              data: sweepData.map(d => d.recall),
+              borderColor: 'blue',
+              fill: false
+            },
+            {
+              label: 'False Positive Rate',
+              data: sweepData.map(d => d.fpr),
+              borderColor: 'red',
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { beginAtZero: true, max: 1.0 }
+          }
+        }
+      });
+    });
+  </script>
+{% endblock %}

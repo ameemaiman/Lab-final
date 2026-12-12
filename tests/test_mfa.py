@@ -73,3 +73,55 @@ def test_pending_expiry(app, client, make_user, login):
     r = client.post("/login/mfa", data={"code": "000000"}, follow_redirects=False)
     assert r.status_code == 302
     assert "/login" in r.headers["Location"]
+
+
+def test_mfa_enrolment_flow(app, client, make_user, login, totp_code):
+    import re
+
+    user_id, pwd, _ = make_user("enrol1", "Correct horse battery staple", mfa=False)
+    login("enrol1", pwd)
+
+    r = client.get("/account/mfa/setup")
+    assert r.status_code == 200
+    assert b"data:image/png;base64," in r.data
+    m = re.search(rb'<pre class="mfa-secret">([A-Z2-7]+)</pre>', r.data)
+    assert m is not None
+    secret = m.group(1).decode("ascii")
+
+    r = client.post("/account/mfa/setup", data={"code": totp_code(secret)})
+    assert r.status_code == 200
+    assert b"MFA enabled" in r.data
+    codes = re.findall(rb"<li><code>([0-9a-f]{16})</code></li>", r.data)
+    assert len(codes) == 8
+
+    with app.app_context():
+        user = _db.session.get(User, user_id)
+        assert user.mfa_enabled is True
+        assert secret not in (user.mfa_secret_encrypted or "")
+
+    # Log out and verify one of the issued recovery codes works.
+    client.post("/logout")
+    login("enrol1", pwd)
+    r = client.post(
+        "/login/mfa", data={"code": codes[0].decode("ascii")}, follow_redirects=False
+    )
+    assert r.status_code == 302
+    assert "/dashboard" in r.headers["Location"]
+
+
+def test_mfa_lockout_not_reset_by_password_relogin(app, client, make_user, login):
+    user_id, pwd, _ = make_user("mfalock", "Correct horse battery staple", mfa=True)
+    login("mfalock", pwd)
+    for _ in range(4):
+        r = client.post("/login/mfa", data={"code": "000000"})
+        assert r.status_code == 401
+
+    # Re-entering the password must not reset the failed MFA attempt counter.
+    r = login("mfalock", pwd)
+    assert r.status_code == 302
+    r = client.post("/login/mfa", data={"code": "000000"})
+    assert r.status_code == 401
+
+    with app.app_context():
+        user = _db.session.get(User, user_id)
+        assert user.is_locked() is True

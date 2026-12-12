@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import secrets
+from datetime import datetime
 
 import pyotp
 import qrcode
@@ -12,13 +13,14 @@ from cryptography.fernet import Fernet, InvalidToken
 
 def _fernet(key: str) -> Fernet:
     """Build a Fernet instance from the configured key string."""
+    if not key:
+        raise ValueError("MFA_ENC_KEY is not configured.")
     # Fernet wants a url-safe base64 key of 32 bytes.
     key_bytes = key.encode("utf-8")
     try:
         return Fernet(key_bytes)
     except (ValueError, TypeError):
         # If the configured key is not a valid Fernet key, derive one deterministically.
-        # This keeps dev/tests working while still failing closed if the secret is empty.
         digest = hashlib.sha256(key_bytes).digest()
         return Fernet(base64.urlsafe_b64encode(digest))
 
@@ -58,7 +60,7 @@ def qr_data_uri(uri: str) -> str:
 def current_step(secret: str) -> int:
     """Return the current TOTP time step."""
     totp = pyotp.TOTP(secret)
-    return int(totp.timecode(__import__("datetime").datetime.now()))
+    return int(totp.timecode(datetime.now()))
 
 
 def verify_totp(secret: str, code: str, last_step: int) -> tuple[bool, int]:
@@ -67,13 +69,14 @@ def verify_totp(secret: str, code: str, last_step: int) -> tuple[bool, int]:
     Returns (ok, step_of_the_matched_code). On failure, step is unchanged.
     """
     totp = pyotp.TOTP(secret)
-    if not totp.verify(code, valid_window=1):
+    now = datetime.now()
+    if not totp.verify(code, for_time=now, valid_window=1):
         return False, last_step
-    # Find which of the candidate windows matched.
-    now = __import__("datetime").datetime.now()
+    # Find which of the candidate windows matched using the same timestamp.
+    base_step = int(totp.timecode(now))
     for offset in (-1, 0, 1):
-        step = int((now.timestamp() + offset * totp.interval) // totp.interval)
-        if totp.at(step * totp.interval) == code:
+        step = base_step + offset
+        if totp.generate_otp(step) == code:
             if step <= last_step:
                 return False, last_step
             return True, step

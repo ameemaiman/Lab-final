@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Registered Models</h1>
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Version</th><th>Type</th><th>Threshold</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for m in models %}
+        <tr>
+          <td>{{ m.name }}</td>
+          <td>{{ m.version }}</td>
+          <td>{{ m.type }}</td>
+          <td>{{ m.threshold }}</td>
+          <td>{{ m.status }}</td>
+          <td><a href="{{ url_for('registry.try_model_page', model_id=m.id) }}">Try</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

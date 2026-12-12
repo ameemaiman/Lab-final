@@ -5,7 +5,7 @@ from wtforms import BooleanField, PasswordField, StringField, SubmitField
 from wtforms.validators import DataRequired, Length, Regexp
 
 
-_USERNAME_RE = r"^[A-Za-z0-9_]+$"
+_USERNAME_RE = r"\A[A-Za-z0-9_]+\Z"
 
 
 class RegisterForm(FlaskForm):

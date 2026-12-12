@@ -72,6 +72,7 @@ def log_event(event_type: str, user_id: int | None = None, details: dict | None 
             entry_hash=entry_hash,
         )
     )
+    db.session.flush()
 
 
 def verify_chain() -> tuple[bool, int | None]:
@@ -79,9 +80,11 @@ def verify_chain() -> tuple[bool, int | None]:
     prev_hash = _GENESIS
     rows = db.session.execute(db.select(AuditLog).order_by(AuditLog.id)).scalars()
     for row in rows:
+        ts = row.timestamp
+        ts_utc = ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
         recomputed = _compute_hash(
             prev_hash,
-            row.timestamp.replace(tzinfo=row.timestamp.tzinfo or timezone.utc).isoformat(),
+            ts_utc.isoformat(),
             row.user_id,
             row.event_type,
             row.details or "{}",

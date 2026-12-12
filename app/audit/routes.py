@@ -19,7 +19,10 @@ PAGE_SIZE = 50
 def list_events():
     """List audit events newest-first with optional event_type filter."""
     event_type = (request.args.get("event_type") or "").strip()
-    page = max(int(request.args.get("page", "1") or "1"), 1)
+    try:
+        page = max(int(request.args.get("page", "1") or "1"), 1)
+    except ValueError:
+        page = 1
 
     stmt = db.select(AuditLog).order_by(AuditLog.id.desc())
     if event_type:

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Try Model: {{ model.name }} v{{ model.version }}</h1>
+  <form method="post" class="form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Input text
+      <textarea name="text" rows="4" cols="50">{{ text or '' }}</textarea>
+    </label>
+    <button type="submit">Predict</button>
+  </form>
+  {% if result %}
+    <div class="flash flash-success">
+      <p><strong>Result:</strong> {{ result.label }}</p>
+      <p><strong>Score:</strong> {{ "%.4f"|format(result.score) }}</p>
+      <p><strong>Latency:</strong> {{ result.latency }} ms</p>
+    </div>
+  {% endif %}
+{% endblock %}

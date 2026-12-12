@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Test Suites – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Test Suites</h1>
+  <table class="data-table">
+    <thead>
+      <tr><th>Name</th><th>Version</th><th>Samples</th><th>Hash (SHA-256)</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      {% for s in suites %}
+        <tr>
+          <td>{{ s.name }}</td>
+          <td>{{ s.version }}</td>
+          <td>{{ s.n_samples }}</td>
+          <td><code>{{ s.sha256[:12] }}…</code></td>
+          <td><a href="{{ url_for('suite.detail', suite_id=s.id) }}">Browse</a></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

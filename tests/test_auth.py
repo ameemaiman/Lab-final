@@ -115,19 +115,45 @@ def test_rehash_on_login(app, make_user, client):
     """A user whose hash uses weaker params gets rehashed at login."""
     from argon2 import PasswordHasher
 
-    weak_hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
-    weak_hash = weak_hasher.hash(STRONG)  # no pepper, but verify path uses pepper
+    from app.auth.security import _peppered
 
-    # Instead, create user through helper then overwrite with weak-ish hash and pepper:
+    weak_hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
     make_user("gina", STRONG)
     with app.app_context():
         user = _db.session.execute(_db.select(User).filter_by(username="gina")).scalar_one()
-        # Use our verify path's pepper to keep login working.
-        user.password_hash = hash_password(STRONG, app.config["PASSWORD_PEPPER"])
+        old = weak_hasher.hash(_peppered(STRONG, app.config["PASSWORD_PEPPER"]))
+        user.password_hash = old
         _db.session.commit()
-        old = user.password_hash
-    client.post("/login", data={"username": "gina", "password": STRONG})
+
+    r = client.post("/login", data={"username": "gina", "password": STRONG}, follow_redirects=False)
+    assert r.status_code == 302
     with app.app_context():
         user = _db.session.execute(_db.select(User).filter_by(username="gina")).scalar_one()
-        # The stored hash may or may not have rehashed; only assert it is still valid.
+        assert user.password_hash != old
+        assert user.password_hash.startswith("$argon2id$v=19$m=65536,t=3,p=4$")
         assert verify_password(STRONG, user.password_hash, app.config["PASSWORD_PEPPER"])
+
+
+def test_idle_timeout_and_absolute_lifetime(app, client, make_user, login):
+    make_user("timed", STRONG)
+    r = login("timed", STRONG)
+    assert r.status_code == 302
+    set_cookie = r.headers.get("Set-Cookie", "")
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=Strict" in set_cookie
+
+    # Idle timeout expires session.
+    with client.session_transaction() as sess:
+        sess["last_seen"] = (datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()
+    r = client.get("/dashboard", follow_redirects=False)
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]
+
+    # Re-login and simulate exceeding the 8-hour absolute lifetime while staying active.
+    login("timed", STRONG)
+    with client.session_transaction() as sess:
+        sess["login_at"] = (datetime.now(timezone.utc) - timedelta(hours=9)).isoformat()
+        sess["last_seen"] = datetime.now(timezone.utc).isoformat()
+    r = client.get("/dashboard", follow_redirects=False)
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]

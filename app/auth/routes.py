@@ -53,6 +53,19 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    """Parse an ISO timestamp string and ensure UTC tzinfo."""
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _touch_last_seen() -> None:
     """Record activity time for idle-timeout enforcement."""
     session["last_seen"] = _now().isoformat()
@@ -64,25 +77,45 @@ def _clear_pending() -> None:
         session.pop(key, None)
 
 
+def _complete_login(user: User) -> None:
+    """Start a fresh authenticated session with idle and absolute lifetime tracking."""
+    session.clear()
+    session.permanent = True
+    login_user(user)
+    now_iso = _now().isoformat()
+    session["login_at"] = now_iso
+    session["last_seen"] = now_iso
+
+
 @bp.before_app_request
 def _enforce_idle_timeout():
-    """Log out authenticated users who have been idle too long."""
-    if not current_user.is_authenticated:
+    """Log out authenticated users past the idle timeout or absolute lifetime."""
+    if request.endpoint == "static" or not current_user.is_authenticated:
         return None
-    last_seen_raw = session.get("last_seen")
     now = _now()
-    if last_seen_raw:
-        try:
-            last_seen = datetime.fromisoformat(last_seen_raw)
-        except ValueError:
-            last_seen = None
-        if last_seen and (
-            now - last_seen
-        ).total_seconds() > current_app.config["IDLE_TIMEOUT_SECONDS"]:
-            logout_user()
-            session.clear()
-            flash("Session expired. Please log in again.", "warning")
-            return redirect(url_for("auth.login_page"))
+
+    lifetime = current_app.config["PERMANENT_SESSION_LIFETIME"]
+    max_age = (
+        lifetime.total_seconds()
+        if isinstance(lifetime, timedelta)
+        else float(lifetime)
+    )
+    login_at = _parse_iso_utc(session.get("login_at"))
+    if login_at and (now - login_at).total_seconds() > max_age:
+        logout_user()
+        session.clear()
+        flash("Session expired. Please log in again.", "warning")
+        return redirect(url_for("auth.login_page"))
+
+    last_seen = _parse_iso_utc(session.get("last_seen"))
+    if last_seen and (
+        now - last_seen
+    ).total_seconds() > current_app.config["IDLE_TIMEOUT_SECONDS"]:
+        logout_user()
+        session.clear()
+        flash("Session expired. Please log in again.", "warning")
+        return redirect(url_for("auth.login_page"))
+
     _touch_last_seen()
     return None
 
@@ -195,23 +228,22 @@ def login_submit():
         user.password_hash = hash_password(
             password, current_app.config["PASSWORD_PEPPER"]
         )
-    user.failed_login_count = 0
-    user.locked_until = None
-    db.session.commit()
 
     if user.mfa_enabled:
+        # Keep failed_login_count intact until the MFA step also succeeds.
+        db.session.commit()
         session.clear()
         session["pending_user_id"] = user.id
         session["pending_started"] = _now().isoformat()
         return redirect(url_for("auth.login_mfa_page"))
 
     # No MFA: finish login now.
-    session.clear()
-    login_user(user)
+    user.failed_login_count = 0
+    user.locked_until = None
     user.last_login_at = _now()
     log_event("login_success", user_id=user.id, details={"mfa": "none"})
     db.session.commit()
-    _touch_last_seen()
+    _complete_login(user)
     return redirect(url_for("auth.dashboard"))
 
 
@@ -220,6 +252,15 @@ def login_mfa_page():
     """Show the second-step login form; requires a valid pending session."""
     if "pending_user_id" not in session:
         flash("Please log in with your password first.", "warning")
+        return redirect(url_for("auth.login_page"))
+    started = _parse_iso_utc(session.get("pending_started"))
+    if (
+        not started
+        or (_now() - started).total_seconds()
+        > current_app.config["MFA_PENDING_LIFETIME"]
+    ):
+        _clear_pending()
+        flash("Verification window expired. Please log in again.", "warning")
         return redirect(url_for("auth.login_page"))
     return render_template("auth/mfa_verify.html", form=MfaVerifyForm())
 
@@ -231,11 +272,7 @@ def login_mfa_submit():
         flash("Please log in with your password first.", "warning")
         return redirect(url_for("auth.login_page"))
 
-    started_raw = session.get("pending_started")
-    try:
-        started = datetime.fromisoformat(started_raw) if started_raw else None
-    except ValueError:
-        started = None
+    started = _parse_iso_utc(session.get("pending_started"))
     if (
         not started
         or (_now() - started).total_seconds()
@@ -250,8 +287,15 @@ def login_mfa_submit():
         return render_template("auth/mfa_verify.html", form=form), 400
 
     user = db.session.get(User, session["pending_user_id"])
-    if user is None:
+    if (
+        user is None
+        or user.is_locked()
+        or not user.is_active
+        or not user.mfa_enabled
+        or not user.mfa_secret_encrypted
+    ):
         _clear_pending()
+        flash("Invalid username or password.", "error")
         return redirect(url_for("auth.login_page"))
 
     code = form.code.data.strip()
@@ -312,9 +356,7 @@ def login_mfa_submit():
     db.session.commit()
 
     _clear_pending()
-    session.clear()
-    login_user(user)
-    _touch_last_seen()
+    _complete_login(user)
     return redirect(url_for("auth.dashboard"))
 
 

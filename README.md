@@ -2,14 +2,16 @@
 
 A secure Flask web application for testing machine-learning web application
 firewalls against SQL injection. Built module by module; this repository
-currently contains **Modules 0, 1 and 2**:
+currently contains **Modules 0 through 4**:
 
 - Module 0 — skeleton: app factory, configs, `/` and `/health`, `flask init-db`.
 - Module 1 — registration, login, logout, lockout, Argon2id + pepper, CSRF.
 - Module 2 — TOTP MFA, recovery codes, roles (`admin` / `analyst`), `create-admin`.
+- Module 3 — tamper-evident, hash-chained audit log (`/admin/audit` + chain verifier).
+- Module 4 — deliberately vulnerable `demo_bank/` target on `127.0.0.1:5001`.
 
-Later modules (audit log, demo bank, plugins, runner, results, comparison,
-real adapters, hardening) will be added on top.
+Later modules (plugins, live firewall gateway, test suite, runner, results,
+comparison, real adapters, hardening) will be added on top.
 
 ---
 
@@ -324,8 +326,8 @@ py -m pytest
 pytest
 ```
 
-**Expected:** all tests pass — `22 passed` for the current repository (Module
-0 smoke tests + Module 1 auth tests + Module 2 MFA and role tests). If a test
+**Expected:** all tests pass — `46 passed` for the current repository (Module
+0–3 testbench tests + Module 4 `demo_bank` tests). If a test
 fails, paste the failing test name and its traceback in the issue tracker.
 
 The tests do **not** need `.env`: the Test config supplies fixed test-only
@@ -345,10 +347,13 @@ mlwaf-testbench/
     routes.py              # / and /health
     auth/                  # register, login, MFA, logout, dashboard
     admin/                 # /admin/users and actions
+    audit/                 # hash-chained audit log and verifier (/admin/audit)
     templates/             # base + auth + admin templates
     static/style.css
     common_passwords.txt
-  tests/                   # pytest suite
+  demo_bank/               # Module 4: separate intentionally vulnerable app (:5001)
+    tests/                 # demo_bank pytest suite
+  tests/                   # testbench pytest suite
   instance/                # auto-created by Flask; ignored by git
   run.py
   requirements.txt
@@ -402,10 +407,126 @@ mlwaf-testbench/
 
 ## 13. What is coming next
 
-Modules 3–12 add: a hash-chained audit log, a deliberately vulnerable demo
-bank, the model plug-in interface and registry, a live firewall gateway, the
-test suite, the test runner, the results dashboard, run comparison and report
-export, real model adapters (scikit-learn, Hugging Face, ONNX, LLM), and
-hardening (rate limits, security headers, subprocess model loading, bandit,
+Modules 5–12 add: the model plug-in interface and registry, a live firewall
+gateway, the test suite, the test runner, the results dashboard, run comparison
+and report export, real model adapters (scikit-learn, Hugging Face, ONNX, LLM),
+and hardening (rate limits, security headers, subprocess model loading, bandit,
 pip-audit). Each will be pushed as its own commit; update the “currently
 contains” list at the top of this README when that happens.
+
+Here is a complete, high-level breakdown of the entire project up to Module 10. 
+
+### Part 1: Folder and File Structure (The Architecture)
+
+**Root Directory (`Lab final/`)**
+This is the main folder where you run commands and start the server.
+*   `run.py`: The entry point. It imports `create_app()` and starts the Flask server on localhost.
+*   `requirements.txt`: Lists all Python packages needed (Flask, SQLAlchemy, scikit-learn, PyYAML, etc.).
+*   `testsuite/`: Holds the CSV files of SQL injection payloads and normal text (`base_malicious.csv`, `benign.csv`) and the `build_suite.py` script that obfuscates them.
+
+**`app/`**
+This is the core Testbench application.
+*   `__init__.py`: The App Factory. It initializes the database, connects extensions, registers all the different blueprints (folders), and sets up CLI commands.
+*   `config.py`: Reads environment variables (`.env`) to configure the database and secret keys.
+*   `extensions.py`: Initializes external tools like the database (SQLAlchemy) and login manager.
+*   `models.py`: **The most important file.** It defines the database tables (Users, AuditLog, RegisteredModel, TestRun, TestResult, etc.).
+*   `common_passwords.txt`: A list of bad passwords to block during registration.
+
+**`app/auth/` (Authentication)**
+Handles who can log in.
+*   `routes.py`: The actual web pages for `/login`, `/register`, and `/logout`.
+*   `security.py`: Hashes passwords with Argon2id and a pepper.
+*   `mfa.py`: Generates the TOTP secrets and QR codes for Google Authenticator.
+*   `decorators.py`: Contains `@role_required("admin")` which blocks normal users from admin pages.
+
+**`app/admin/` (Admin Panel)**
+*   `routes.py`: The `/admin/users` page where an admin can change user roles or disable accounts.
+
+**`app/audit/` (Tamper-Evident Logging)**
+*   `service.py`: The hash-chaining logic. Every time an event happens (login, model register), it takes the previous hash, combines it with the new event, and creates a new SHA-256 hash.
+*   `routes.py`: The UI to view the logs and click "Verify Chain".
+
+**`app/plugins/` (The Model Contract)**
+*   `base.py`: The `BaseAdapter` interface. Every model (real or dummy) must have a `predict()` function.
+*   `builtin.py`: The dummy models (`keyword_rule` and `allow_all`).
+*   `loader.py`: Figures out which model type to load based on the `manifest.yml`.
+*   `manifest.py`: Safely reads the `manifest.yml` files, preventing path traversal attacks.
+*   `conformance.py`: Tests a model to ensure it doesn't crash on huge inputs.
+
+**`app/registry/` (Model Management)**
+*   `service.py`: Scans the `model_store` folder, computes SHA-256 hashes of model files, and saves them to the database. If a file is tampered with, it refuses to load it.
+*   `routes.py`: The `/models` page to view them, and `/admin/models` to register them.
+
+**`app/live/` (The Firewall Gateway)**
+*   `gateway.py`: Sits in front of the Demo Bank. It inspects the user's input with the selected model. If the score is high, it blocks it. If low, it forwards the request to the Demo Bank on port 5001.
+*   `routes.py`: The `/live` page where you type payloads to test the firewall.
+
+**`app/suite/` (Test Data Management)**
+*   `loader.py`: Reads the `suite_v1.csv` file and saves all 360 payloads into the database.
+*   `routes.py`: The UI to browse the loaded test suites and filter by category.
+
+**`app/runner/` (The Background Worker)**
+*   `service.py`: When you start a test run, this script launches a background thread. It feeds the samples to the model in batches, measures latency, and saves the results.
+*   `routes.py`: The UI to start a run and watch the progress bar.
+
+**`app/results/` (The Math & Charts)**
+*   `metrics.py`: Pure math. Calculates Precision, Recall, F1, False Positive Rate, and ROC-AUC.
+*   `routes.py`: The results dashboard (the metric cards, tables, and threshold sweep chart).
+
+**`app/compare/` (Side-by-Side)**
+*   `routes.py`: The logic to compare two runs, ensuring they used the same test suite.
+*   `export.py`: Generates the Markdown and CSV reports.
+
+**`demo_bank/` (The Target)**
+*   `app.py`: A separate, vulnerable web app on port 5001. It has SQL injection flaws `# VULNERABLE BY DESIGN`.
+*   `seed.py`: Fills the bank's database with fake users and a fake secret flag.
+
+---
+
+### Part 2: Information Security Concepts Implemented
+
+Here is how the project maps to Information Security (IS) concepts:
+
+1.  **Authentication & Authorization:**
+    *   *Concept:* Proving who you are and what you are allowed to do.
+    *   *Where:* `app/auth/security.py` (Argon2id hashing), `app/auth/mfa.py` (Multi-factor auth), `app/auth/decorators.py` (Role-based access control).
+2.  **Cryptography (Hashing & Encryption):**
+    *   *Concept:* Protecting data at rest and ensuring integrity.
+    *   *Where:* `app/auth/mfa.py` (Fernet encryption for MFA secrets), `app/audit/service.py` (SHA-256 hash chaining for audit logs), `app/registry/service.py` (SHA-256 file hashing).
+3.  **Web Vulnerabilities (SQL Injection & XSS):**
+    *   *Concept:* How attackers manipulate databases.
+    *   *Where:* `demo_bank/app.py` (Intentionally vulnerable), `testsuite/` (The payloads used to test), `app/live/gateway.py` (The firewall that blocks them).
+4.  **Input Validation & Path Traversal Prevention:**
+    *   *Concept:* Never trust user input.
+    *   *Where:* `app/plugins/manifest.py` (Prevents reading files outside the model folder), `app/auth/forms.py` (Validates password length and characters).
+5.  **CSRF (Cross-Site Request Forgery) Protection:**
+    *   *Concept:* Preventing attackers from forcing a logged-in user to submit malicious forms.
+    *   *Where:* `app/extensions.py` (Flask-WTF), `app/templates/base.html` (Hidden CSRF tokens in every form).
+6.  **Defense in Depth & Least Privilege:**
+    *   *Concept:* Layering security and giving users only the access they need.
+    *   *Where:* Admin MFA enforcement (admins can't do anything without MFA), analyst vs. admin roles, the audit log verifying every action.
+
+---
+
+### Part 3: Where is the Dashboard and Models?
+
+*   **The Dashboard:** The "main" dashboard is at `/dashboard` (`app/auth/routes.py`). However, the **Results Dashboard** (which shows the charts and metrics) is at `/runs/<id>/results` (`app/results/routes.py`).
+*   **The Models:** The models live in two places. The *actual files* live in the `model_store/` folder at the root of your project. The *database records* of those models live in the `registered_model` table (`app/models.py`). You manage them via `/models` and `/admin/models`.
+
+---
+
+### Part 4: How Files Link Together (The Flow)
+
+Here is how the files connect to complete a specific security concept:
+
+**Example 1: The Login Flow**
+`templates/auth/login.html` (User types password) ➔ `app/auth/routes.py` (Receives request) ➔ `app/auth/forms.py` (Validates input) ➔ `app/auth/security.py` (Verifies Argon2id hash) ➔ `app/audit/service.py` (Logs the successful login) ➔ `app/models.py` (Saves the log to the DB).
+
+**Example 2: Running a Model (The Test Bench Flow)**
+`templates/runs/new.html` (User clicks Start) ➔ `app/runner/routes.py` ➔ `app/runner/service.py` (Starts background thread) ➔ `app/registry/service.py` (Checks model hashes) ➔ `app/plugins/loader.py` (Loads the actual model) ➔ `app/plugins/builtin.py` (Runs predictions) ➔ `app/models.py` (Saves `TestResult` to DB). 
+
+Then, to view it:
+`templates/runs/results.html` ➔ `app/results/routes.py` ➔ `app/results/metrics.py` (Calculates math) ➔ `app/models.py` (Fetches `TestResult` data) ➔ Sends it to the HTML to draw the chart.
+
+**Example 3: The Live Firewall (Prevention)**
+`templates/live/index.html` (User sends payload) ➔ `app/live/routes.py` ➔ `app/live/gateway.py` (Inspects input) ➔ `app/registry/service.py` (Loads model) ➔ `app/plugins/builtin.py` (Scores payload). If score > threshold, `gateway.py` **blocks** it (no request sent to `demo_bank/app.py`). If low, it uses `requests` to forward it to the Demo Bank.

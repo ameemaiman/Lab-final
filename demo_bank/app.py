@@ -28,6 +28,8 @@ def create_app() -> Flask:
     """Build the demo bank app."""
     app = Flask(__name__)
     app.config["SECRET_KEY"] = os.environ.get("BANK_SECRET_KEY", "demo-bank-not-secret")
+    # Distinct cookie name so demo_bank on 127.0.0.1:5001 does not overwrite testbench's session cookie on :5000.
+    app.config["SESSION_COOKIE_NAME"] = "bank_session"
     app.config["SECURE_MODE"] = os.environ.get("BANK_SECURE_MODE") == "1"
 
     @app.before_request
@@ -174,7 +176,8 @@ def _search(conn, q: str, secure: bool):
 
 
 if __name__ == "__main__":
-    # Seed on first run, then start the server on 127.0.0.1 only.
-    if not os.path.exists(os.environ.get("BANK_DB_PATH", "bank.db")):
+    # Seed on first run (or if DB is empty), then start the server on 127.0.0.1 only.
+    db_path = os.environ.get("BANK_DB_PATH", "bank.db")
+    if not os.path.exists(db_path) or os.path.getsize(db_path) == 0:
         seed()
     create_app().run(host=HOST, port=PORT)

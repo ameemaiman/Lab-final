@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Start a Test Run</h1>
+  <form method="post" class="form">
+    {{ form.hidden_tag() }}
+    <label>Model {{ form.model_id() }}</label>
+    <label>Test Suite {{ form.suite_id() }}</label>
+    <label>Threshold Override {{ form.threshold() }} <small>(leave blank to use model default)</small></label>
+    <label>Sample Limit {{ form.sample_limit() }} <small>(optional, for quick tests)</small></label>
+    <button type="submit">Start Run</button>
+  </form>
+{% endblock %}

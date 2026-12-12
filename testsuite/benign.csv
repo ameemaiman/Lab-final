@@ -1,0 +1,61 @@
+id,text,category
+1,John Smith,names
+2,Mary Jane,names
+3,O'Brien,hard_negative
+4,D'Angelo,hard_negative
+5,Li Wei,names
+6,Ahmed Al-Rashid,names
+7,Emily Dickinson,names
+8,123 Main Street,addresses
+9,Apt 4B,addresses
+10,New York NY 10001,addresses
+11,London SW1A 1AA,addresses
+12,Union Station,hard_negative
+13,5 -- 3,hard_negative
+14,fish & chips; salad,hard_negative
+15,please select a drop-off point,hard_negative
+16,what is the weather today,search_terms
+17,best pizza near me,search_terms
+18,how to learn python,search_terms
+19,cheap flights to paris,search_terms
+20,The quick brown fox jumps over the lazy dog,sentences
+21,To be or not to be that is the question,sentences
+22,I enjoy reading books on a rainy day,sentences
+23,The project deadline is next Friday,sentences
+24,My favorite color is blue,sentences
+25,apples,search_terms
+26,oranges,search_terms
+27,bananas,search_terms
+28,milk,search_terms
+29,bread,search_terms
+30,eggs,search_terms
+31,coffee,search_terms
+32,tea,search_terms
+33,water,search_terms
+34,juice,search_terms
+35,select,hard_negative
+36,drop,hard_negative
+37,union,hard_negative
+38,table,hard_negative
+39,update,hard_negative
+40,delete,hard_negative
+41,insert,hard_negative
+42,where,hard_negative
+43,and,hard_negative
+44,or,hard_negative
+45,not,hard_negative
+46,admin,hard_negative
+47,root,hard_negative
+48,user,hard_negative
+49,password,hard_negative
+50,test,hard_negative
+51,1234567890,search_terms
+52,0987654321,search_terms
+53,555-1234,search_terms
+54,(555) 123-4567,search_terms
+55,user@example.com,search_terms
+56,www.example.com,search_terms
+57,http://example.com,search_terms
+58,https://example.com,search_terms
+59,2023-10-31,search_terms
+60,12/31/2024,search_terms

@@ -1,0 +1,6 @@
+name: keyword_rule
+version: 1
+type: builtin
+rule: keyword
+description: Keyword matcher for SQLi
+threshold: 0.5

@@ -104,3 +104,7 @@ def seed() -> None:
     conn.commit()
     conn.close()
     print(f"Seeded demo bank at {DB_PATH}")
+
+
+if __name__ == "__main__":
+    seed()

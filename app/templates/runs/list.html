@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Test Runs</h1>
+  <p><a href="{{ url_for('runner.new_run') }}" class="btn">Start New Run</a></p>
+  <table class="data-table">
+    <thead>
+      <tr><th>ID</th><th>Model</th><th>Suite</th><th>Status</th><th>Progress</th><th>Started</th></tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+        <tr>
+          <td><a href="{{ url_for('runner.detail', run_id=r.id) }}">{{ r.id }}</a></td>
+          <td>{{ r.model.name }} v{{ r.model.version }}</td>
+          <td>{{ r.suite.name }} v{{ r.suite.version }}</td>
+          <td>{{ r.status | upper }}</td>
+          <td>{{ r.n_done }} / {{ r.n_total }}</td>
+          <td>{{ r.started_at.strftime('%H:%M:%S') if r.started_at else '-' }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

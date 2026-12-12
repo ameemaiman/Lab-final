@@ -1,0 +1,6 @@
+name: allow_all
+version: 1
+type: builtin
+rule: allow_all
+description: Always returns benign
+threshold: 0.5

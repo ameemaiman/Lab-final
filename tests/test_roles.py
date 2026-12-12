@@ -47,3 +47,46 @@ def test_admin_can_list_users_once_mfa_enabled(
     assert r.status_code == 200
     assert b"admin2" in r.data
     assert b"analystX" in r.data
+
+
+def test_admin_without_mfa_can_load_static_css(app, client, make_user, login):
+    make_user("admin_nomfa", "Correct horse battery staple", role="admin", mfa=False)
+    login("admin_nomfa", "Correct horse battery staple")
+    r = client.get("/static/style.css", follow_redirects=False)
+    assert r.status_code == 200
+
+
+def test_admin_actions_and_self_protection(app, client, make_user, login, totp_code):
+    admin_id, admin_pwd, admin_secret = make_user(
+        "admin3", "Correct horse battery staple", role="admin", mfa=True
+    )
+    target_id, target_pwd, _ = make_user(
+        "target1", "Correct horse battery staple", role="analyst", mfa=False
+    )
+
+    login("admin3", admin_pwd)
+    client.post("/login/mfa", data={"code": totp_code(admin_secret)})
+
+    # Admin cannot demote or disable themselves.
+    client.post(f"/admin/users/{admin_id}/role", data={"role": "analyst"})
+    client.post(f"/admin/users/{admin_id}/disable")
+    with app.app_context():
+        me = _db.session.get(User, admin_id)
+        assert me.role == "admin"
+        assert me.active is True
+
+    # Admin can promote, unlock, and disable another user.
+    r = client.post(f"/admin/users/{target_id}/role", data={"role": "admin"}, follow_redirects=False)
+    assert r.status_code == 302
+    with app.app_context():
+        assert _db.session.get(User, target_id).role == "admin"
+
+    client.post(f"/admin/users/{target_id}/disable", follow_redirects=False)
+    with app.app_context():
+        assert _db.session.get(User, target_id).active is False
+
+    # Disabled user cannot log in.
+    client.post("/logout")
+    r = login("target1", target_pwd)
+    assert r.status_code == 401
+    assert b"Invalid username or password." in r.data

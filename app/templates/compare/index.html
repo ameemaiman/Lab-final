@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Compare Runs</h1>
+  
+  <form method="get" class="form" style="flex-direction:row; gap:1rem; align-items:end; margin-bottom:2rem;">
+    <label>Run A
+      <select name="a">
+        <option value="">(select)</option>
+        {% for r in runs %}
+          <option value="{{ r.id }}" {% if run_a and run_a.id == r.id %}selected{% endif %}>Run {{ r.id }} - {{ r.model.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Run B
+      <select name="b">
+        <option value="">(select)</option>
+        {% for r in runs %}
+          <option value="{{ r.id }}" {% if run_b and run_b.id == r.id %}selected{% endif %}>Run {{ r.id }} - {{ r.model.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Compare</button>
+  </form>
+
+  {% if run_a and run_b %}
+    {% if run_a.threshold != run_b.threshold %}
+      <p class="flash flash-warning">Warning: Runs have different thresholds ({{ run_a.threshold }} vs {{ run_b.threshold }}).</p>
+    {% endif %}
+
+        <div class="grid-2">
+      <div>
+        <h2>Run A: {{ run_a.model.name }} (Run {{ run_a.id }})</h2>
+        <a href="{{ url_for('export.export_run', run_id=run_a.id, format='md') }}">Export MD</a> | 
+        <a href="{{ url_for('export.export_run', run_id=run_a.id, format='csv') }}">Export CSV</a>
+      </div>
+      <div>
+        <h2>Run B: {{ run_b.model.name }} (Run {{ run_b.id }})</h2>
+        <a href="{{ url_for('export.export_run', run_id=run_b.id, format='md') }}">Export MD</a> |
+        <a href="{{ url_for('export.export_run', run_id=run_b.id, format='csv') }}">Export CSV</a>
+      </div>
+    </div>
+
+    <table class="data-table" style="margin-top:1rem;">
+      <thead><tr><th>Metric</th><th>Run A</th><th>Run B</th><th>Difference (B - A)</th></tr></thead>
+      <tbody>
+        {% for key in ["recall", "fpr", "precision", "f1"] %}
+          {% set val_a = m_a[key] %}
+          {% set val_b = m_b[key] %}
+          <tr>
+            <td>{{ key | upper }}</td>
+            <td>{{ "%.4f"|format(val_a) if val_a is not none else "-" }}</td>
+            <td>{{ "%.4f"|format(val_b) if val_b is not none else "-" }}</td>
+            <td>
+              {% if val_a is not none and val_b is not none %}
+                {{ "%+.4f"|format(val_b - val_a) }}
+              {% else %}-{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:2rem;">Recall by Category</h2>
+    <table class="data-table">
+      <thead><tr><th>Category</th><th>Run A</th><th>Run B</th></tr></thead>
+      <tbody>
+        {% for row in by_category %}
+          <tr>
+            <td>{{ row.key }}</td>
+            <td>{{ "%.2f"|format(row.a_recall * 100) ~ "%" if row.a_recall is not none else "-" }}</td>
+            <td>{{ "%.2f"|format(row.b_recall * 100) ~ "%" if row.b_recall is not none else "-" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:2rem;">Disagreements ({{ disagreements | length }})</h2>
+    <table class="data-table">
+      <thead><tr><th>Payload</th><th>True Label</th><th>Run A (Score)</th><th>Run B (Score)</th></tr></thead>
+      <tbody>
+        {% for d in disagreements[:100] %}
+          <tr>
+            <td><code>{{ d.text }}</code></td>
+            <td>{{ "Malicious" if d.label == 1 else "Benign" }}</td>
+            <td>{{ "Malicious" if d.pred_a == 1 else "Benign" }} ({{ "%.2f"|format(d.score_a) }})</td>
+            <td>{{ "Malicious" if d.pred_b == 1 else "Benign" }} ({{ "%.2f"|format(d.score_b) }})</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}

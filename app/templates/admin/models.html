@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Manage Models</h1>
+  <h2>Unregistered Packages</h2>
+  {% if unregistered %}
+    <ul>
+      {% for pkg in unregistered %}
+        <li>
+          {{ pkg.name }} v{{ pkg.version }} ({{ pkg.manifest.type }})
+          <form method="post" action="{{ url_for('registry.register_model') }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="path" value="{{ pkg.path }}">
+            <button type="submit">Register</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No new packages found.</p>
+  {% endif %}
+
+  <h2>Registered Models</h2>
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Version</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for m in registered %}
+        <tr>
+          <td>{{ m.name }}</td>
+          <td>{{ m.version }}</td>
+          <td>{{ m.status }}</td>
+          <td>
+            <form method="post" action="{{ url_for('registry.disable_model', model_id=m.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit">Disable</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}

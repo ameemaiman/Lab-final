@@ -70,3 +70,41 @@ def test_login_success_and_failure_are_logged(app, client, make_user, login):
         for row in _db.session.execute(_db.select(AuditLog)).scalars():
             assert "Correct horse battery staple" not in (row.details or "")
             assert "definitely wrong" not in (row.details or "")
+
+
+def test_admin_audit_viewer_and_verify_route(
+    app, client, make_user, login, totp_code
+):
+    _, admin_pwd, admin_secret = make_user(
+        "auditor", "Correct horse battery staple", role="admin", mfa=True
+    )
+    make_user("plain_user", "Correct horse battery staple", role="analyst", mfa=False)
+
+    # Analyst gets 403 on audit endpoints.
+    login("plain_user", "Correct horse battery staple")
+    assert client.get("/admin/audit").status_code == 403
+    assert client.post("/admin/audit/verify").status_code == 403
+    client.post("/logout")
+
+    # Admin with MFA can view, filter, survive invalid page param, and verify.
+    login("auditor", admin_pwd)
+    client.post("/login/mfa", data={"code": totp_code(admin_secret)})
+
+    r = client.get("/admin/audit?page=notanumber")
+    assert r.status_code == 200
+    assert b"login_success" in r.data
+
+    r = client.post("/admin/audit/verify", follow_redirects=True)
+    assert r.status_code == 200
+    assert b"Chain intact." in r.data
+
+    # Tamper directly in DB and verify via route again.
+    with app.app_context():
+        first = _db.session.execute(_db.select(AuditLog).order_by(AuditLog.id)).scalars().first()
+        assert first is not None
+        first.event_type = "tampered_event"
+        _db.session.commit()
+
+    r = client.post("/admin/audit/verify", follow_redirects=True)
+    assert r.status_code == 200
+    assert b"Chain broken" in r.data

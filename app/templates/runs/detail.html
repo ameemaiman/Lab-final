@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Run #{{ run.id }}</h1>
+  <p>Model: <strong>{{ run.model.name }}</strong> | Suite: <strong>{{ run.suite.name }}</strong> | Threshold: {{ run.threshold }}</p>
+  
+  <div id="run-status-container" data-run-id="{{ run.id }}">
+    <p id="progress-text">
+      {% if run.status == "done" %}Done. Loading results...{% else %}Initializing...{% endif %}
+    </p>
+    
+    <div style="width: 100%; background: #eee; border-radius: 4px; height: 20px; margin-bottom: 1rem;">
+      <div id="progress-bar" style="height: 100%; background: #2f6fed; border-radius: 4px; width: {{ (run.n_done / run.n_total * 100) if run.n_total > 0 else 0 }}%;"></div>
+    </div>
+
+    <div id="error-box" style="display:none; color: red; padding: 1rem; border: 1px solid red;"></div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{{ url_for('static', filename='poll.js') }}"></script>
+{% endblock %}

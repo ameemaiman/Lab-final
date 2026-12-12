@@ -4,25 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ML-WAF Test Bench{% endblock %}</title>
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="{{ url_for('main.home') }}">ML-WAF Test Bench</a>
+    <a class="brand" href="{{ url_for('main.home') }}">🛡️ ML-WAF Test Bench</a>
     <nav class="site-nav">
       {% if current_user.is_authenticated %}
         <a href="{{ url_for('auth.dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('live.index') }}">Live Firewall</a>
+       
         {% if not current_user.mfa_enabled %}
-          <a href="{{ url_for('auth.mfa_setup_page') }}">Enable MFA</a>
+          <a href="{{ url_for('auth.mfa_setup_page') }}" style="color: var(--danger); font-weight: 600;">Enable MFA</a>
         {% endif %}
+        
         {% if current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.users_page') }}">Admin</a>
+          <a href="{{ url_for('admin.users_page') }}">Users</a>
         {% endif %}
+        
         {% if current_user.role == 'admin' and current_user.mfa_enabled %}
-          <a href="{{ url_for('audit.list_events') }}">Audit</a>
+          <a href="{{ url_for('registry.admin_models') }}">Manage Models</a>
+          <a href="{{ url_for('audit.list_events') }}">Audit Log</a>
         {% endif %}
-        <form method="post" action="{{ url_for('auth.logout_submit') }}" class="inline-form">
-          {{ logout_form.hidden_tag() if logout_form else "" }}
+        
+        <a href="{{ url_for('suite.list_suites') }}">Test Suites</a>
+        <a href="{{ url_for('runner.list_runs') }}">Test Runs</a>
+        <a href="{{ url_for('registry.list_models') }}">Models</a>
+        <a href="{{ url_for('compare.index') }}">Compare Runs</a>
+    
+        <form method="post" action="{{ url_for('auth.logout_submit') }}" class="inline-form" style="display:inline;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="link-button">Log out</button>
         </form>
@@ -32,6 +48,7 @@
       {% endif %}
     </nav>
   </header>
+  
   <main class="site-main">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -42,10 +59,14 @@
         </ul>
       {% endif %}
     {% endwith %}
+    
     {% block content %}{% endblock %}
   </main>
+  
   <footer class="site-footer">
-    <span>Local use only.</span>
+    <span>ML-WAF Test Bench &copy; 2026 | Local Use Only</span>
   </footer>
+  
+  {% block extra_js %}{% endblock %}
 </body>
 </html>

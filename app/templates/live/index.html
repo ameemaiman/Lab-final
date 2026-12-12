@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Live Firewall – ML-WAF Test Bench{% endblock %}
+{% block content %}
+  <h1>Live Firewall</h1>
+  
+  <div class="grid-2">
+    <div>
+      <h2>Settings</h2>
+      <form method="post" action="{{ url_for('live.update_settings') }}" class="form">
+        {{ settings_form.hidden_tag() }}
+        <label>Model
+          {{ settings_form.model_id() }}
+        </label>
+        <label>Threshold
+          {{ settings_form.threshold(step="0.05") }}
+        </label>
+        <label>
+          {{ settings_form.firewall_on() }} Firewall Enabled
+        </label>
+        <button type="submit">Save Settings</button>
+      </form>
+      <p>Current: <strong>{{ active_model.name if active_model else "None" }}</strong> | Firewall: <strong>{{ "ON" if firewall_on else "OFF" }}</strong></p>
+    </div>
+
+    <div>
+      <h2>Test Payloads</h2>
+      <form method="post" action="{{ url_for('live.gateway_login') }}" class="form">
+        {{ login_form.hidden_tag() }}
+        <label>Login Username {{ login_form.username() }}</label>
+        <label>Login Password {{ login_form.password() }}</label>
+        <button type="submit">Send Login</button>
+      </form>
+      <hr>
+      <form method="post" action="{{ url_for('live.gateway_search') }}" class="form">
+        {{ search_form.hidden_tag() }}
+        <label>Search Query {{ search_form.q() }}</label>
+        <button type="submit">Send Search</button>
+      </form>
+    </div>
+  </div>
+
+  {% if result %}
+    <div style="margin-top: 2rem; padding: 1rem; border: 2px solid #333;">
+      <h2>Result</h2>
+      <p><strong>Verdict:</strong> {{ result.verdict | upper }}</p>
+      {% if result.score is not none %}
+        <p><strong>Model Score:</strong> {{ "%.4f"|format(result.score) }}</p>
+      {% endif %}
+      {% if result.verdict == 'blocked' %}
+        <p style="color: red; font-weight: bold;">🛑 BLOCKED BY ML-WAF</p>
+        <p><em>The request was not forwarded to the bank.</em></p>
+      {% elif result.verdict == 'error' %}
+        <p style="color: red;">Error: {{ result.message }}</p>
+      {% else %}
+        <p><strong>Bank Response:</strong></p>
+        <pre>{{ result.bank_body | tojson(indent=2) if result.bank_body else "No response" }}</pre>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <h2 style="margin-top: 3rem;">Recent Events</h2>
+  <table class="data-table">
+    <thead>
+      <tr><th>Time</th><th>Endpoint</th><th>Preview</th><th>Score</th><th>Verdict</th><th>Forwarded</th></tr>
+    </thead>
+    <tbody>
+      {% for e in events %}
+        <tr>
+          <td>{{ e.timestamp.strftime('%H:%M:%S') }}</td>
+          <td>{{ e.endpoint }}</td>
+          <td><code>{{ e.input_preview }}</code></td>
+          <td>{{ "%.2f"|format(e.score) if e.score is not none else "-" }}</td>
+          <td>{{ e.verdict }}</td>
+          <td>{{ "yes" if e.forwarded else "no" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock %}
