@@ -3,14 +3,14 @@
 import os
 import re
 
-
 import click
 from dotenv import load_dotenv
 from flask import Flask, flash, redirect, request, url_for
 from flask_login import current_user
 
 from .config import CONFIGS
-from .extensions import csrf, db, login_manager
+from .extensions import csrf, db, login_manager, limiter
+from .error_handlers import register_error_handlers
 from .live import bp as live_bp
 from .runner import bp as runner_bp
 from .results import bp as results_bp
@@ -30,9 +30,30 @@ def create_app(config_name: str | None = None) -> Flask:
     app = Flask(__name__)
     app.config.from_object(CONFIGS[config_name]())
 
+    # 1. Initialize Extensions
     db.init_app(app)
     login_manager.init_app(app)
     csrf.init_app(app)
+    limiter.init_app(app)
+
+    # 2. Register Error Handlers
+    register_error_handlers(app)
+
+    # 3. Add Security Headers
+    @app.after_request
+    def add_security_headers(response):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "img-src 'self' data:; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "frame-ancestors 'none'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        return response
 
     login_manager.login_view = "auth.login_page"
     login_manager.login_message = "Please log in to continue."
@@ -40,6 +61,7 @@ def create_app(config_name: str | None = None) -> Flask:
 
     from . import models  # noqa: F401  (registers user_loader)
 
+    # 4. Register Blueprints
     from .admin import bp as admin_bp
     from .audit import bp as audit_bp
     from .auth import bp as auth_bp
@@ -48,7 +70,7 @@ def create_app(config_name: str | None = None) -> Flask:
     from .suite import bp as suite_bp
     from .compare import bp as compare_bp
     from .compare.export import bp as export_bp
-    # ...
+
     app.register_blueprint(compare_bp)
     app.register_blueprint(export_bp)
     app.register_blueprint(results_bp)
@@ -61,7 +83,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(live_bp)
     app.register_blueprint(runner_bp)
 
-    # Admin must have MFA enabled before using the app.
+    # 5. Admin MFA Enforcement
     @app.before_request
     def _force_admin_mfa():
         """Redirect admins without MFA to the setup page."""
@@ -82,6 +104,7 @@ def create_app(config_name: str | None = None) -> Flask:
         flash("Admins must enable MFA before continuing.", "warning")
         return redirect(url_for("auth.mfa_setup_page"))
 
+    # 6. CLI Commands
     @app.cli.command("init-db")
     def init_db() -> None:
         """Create all database tables."""
@@ -155,7 +178,7 @@ def create_app(config_name: str | None = None) -> Flask:
             f"PASS: {info['name']} v{info['version']} ({info['type']}) "
             f"passed conformance in {report['elapsed_ms']} ms."
         )
-# --- ADD THE NEW COMMAND HERE ---
+
     @app.cli.command("load-suite")
     @click.argument("filepath")
     @click.option("--name", default="suite")
@@ -165,5 +188,5 @@ def create_app(config_name: str | None = None) -> Flask:
         from .suite.loader import load_suite_csv
         with app.app_context():
             load_suite_csv(filepath, name, version)
-    # --------------------------------
+
     return app

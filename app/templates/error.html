@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+  <div style="text-align: center; margin-top: 4rem;">
+    <h1 style="font-size: 4rem; color: var(--danger); margin: 0;">{{ code }}</h1>
+    <h2>{{ message }}</h2>
+    <p><a href="{{ url_for('main.home') }}" class="btn">Return to Home</a></p>
+  </div>
+{% endblock %}

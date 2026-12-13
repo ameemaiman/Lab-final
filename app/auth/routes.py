@@ -13,7 +13,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required, login_user, logout_user
-
+from ..extensions import db, limiter
 from ..audit.service import log_event
 from ..extensions import db
 from ..models import RecoveryCode, User
@@ -126,7 +126,8 @@ def register_page():
     return render_template("auth/register.html", form=RegisterForm())
 
 
-@bp.post("/register")
+@bp.route("/register", methods=["GET", "POST"])
+@limiter.limit("3 per minute")
 def register_submit():
     """Create a new user with an Argon2id hash."""
     form = RegisterForm()
@@ -171,7 +172,9 @@ def login_page():
     return render_template("auth/login.html", form=LoginForm())
 
 
-@bp.post("/login")
+
+@bp.route("/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute")
 def login_submit():
     """Verify username+password; then either go to MFA or finish login."""
     form = LoginForm()
@@ -265,7 +268,8 @@ def login_mfa_page():
     return render_template("auth/mfa_verify.html", form=MfaVerifyForm())
 
 
-@bp.post("/login/mfa")
+@bp.route("/login/mfa", methods=["POST"])
+@limiter.limit("5 per minute")
 def login_mfa_submit():
     """Verify TOTP or recovery code for a pending user."""
     if "pending_user_id" not in session:

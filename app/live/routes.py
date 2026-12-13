@@ -7,6 +7,7 @@ from ..audit.service import log_event
 from .service import get_setting, set_setting
 from .forms import SettingsForm, GatewayLoginForm, GatewaySearchForm
 from .gateway import handle_request
+from ..extensions import db, limiter
 
 bp = Blueprint("live", __name__)
 
@@ -56,8 +57,8 @@ def update_settings():
     return redirect(url_for("live.index"))
 
 
-@bp.post("/gateway/login")
-@login_required
+@bp.route("/gateway/login", methods=["POST"])
+@limiter.limit("60 per minute")
 def gateway_login():
     form = GatewayLoginForm()
     if form.validate_on_submit():
@@ -67,8 +68,8 @@ def gateway_login():
     return redirect(url_for("live.index"))
 
 
-@bp.post("/gateway/search")
-@login_required
+@bp.route("/gateway/search", methods=["POST"])
+@limiter.limit("60 per minute")
 def gateway_search():
     form = GatewaySearchForm()
     if form.validate_on_submit():
