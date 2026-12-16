@@ -257,3 +257,17 @@ To make sure the lab itself is secure (so hackers can't hack the lab), we built:
 5. You go to **Compare** to see if it beat your other model.
 6. You go to **Live Firewall** to play the role of a hacker and see the model block you in real-time.
 ```
+
+WHERE TO ADD MODEL FILES
+
+Lab final/
+└── model_store/
+    ├── your_model_1_name/
+    │   └── 1/
+    │       ├── manifest.yml
+    │       └── (your model files, e.g., model.pkl or model.safetensors)
+    │
+    └── your_model_2_name/
+        └── 1/
+            ├── manifest.yml
+            └── (your model files)
