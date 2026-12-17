@@ -1,18 +1,5 @@
-# Never commit secrets
+# Secrets
 .env
 
-# Machine-specific virtual environment
-venv/
-.venv/
-
-# Python cache
-__pycache__/
-*.py[cod]
-.pytest_cache/
-
-# Large model weight files — too big for GitHub
-*.pkl
-*.safetensors
-*.pt
-*.bin
-*.onnx
+# Model store (large binaries)
+model_store/
