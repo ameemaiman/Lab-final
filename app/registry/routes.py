@@ -7,7 +7,7 @@ from ..extensions import db
 from ..models import RegisteredModel
 from ..auth.decorators import role_required
 from .service import scan_store, register, get_loaded_adapter
-
+from ..audit.service import log_event
 bp = Blueprint("registry", __name__)
 
 
@@ -82,3 +82,34 @@ def try_model_submit(model_id):
         result = None
 
     return render_template("models/try.html", model=model, text=text, result=result)
+
+@bp.post("/admin/models/<int:model_id>/enable")
+@login_required
+@role_required("admin")
+def enable_model(model_id):
+    """Re-enable a disabled model."""
+    model = db.session.get(RegisteredModel, model_id)
+    if model:
+        model.status = "active"
+        db.session.commit()
+        log_event("model_enabled", user_id=current_user.id, details={"name": model.name})
+        flash(f"Model {model.name} enabled.", "success")
+    return redirect(url_for("registry.admin_models"))
+
+
+@bp.post("/admin/models/<int:model_id>/delete")
+@login_required
+@role_required("admin")
+def delete_model(model_id):
+    """Permanently remove a model from the registry (files stay on disk)."""
+    model = db.session.get(RegisteredModel, model_id)
+    if model:
+        name = model.name
+        db.session.delete(model)
+        db.session.commit()
+        # Clear it from the in-memory adapter cache so a fresh registration works
+        from .service import _cache
+        _cache.pop(model_id, None)
+        log_event("model_removed", user_id=current_user.id, details={"name": name})
+        flash(f"Model {name} removed from registry. You can now re-register it.", "success")
+    return redirect(url_for("registry.admin_models"))

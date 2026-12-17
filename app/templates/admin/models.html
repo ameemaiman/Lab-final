@@ -29,9 +29,21 @@
           <td>{{ m.version }}</td>
           <td>{{ m.status }}</td>
           <td>
-            <form method="post" action="{{ url_for('registry.disable_model', model_id=m.id) }}" class="inline-form">
+            {% if m.status == 'active' %}
+              <form method="post" action="{{ url_for('registry.disable_model', model_id=m.id) }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Disable</button>
+              </form>
+            {% else %}
+              <form method="post" action="{{ url_for('registry.enable_model', model_id=m.id) }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" style="background: var(--accent); color: var(--primary);">Enable</button>
+              </form>
+            {% endif %}
+            <form method="post" action="{{ url_for('registry.delete_model', model_id=m.id) }}" class="inline-form"
+                  onsubmit="return confirm('Remove {{ m.name }} from the registry? Files on disk are not deleted.');">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit">Disable</button>
+              <button type="submit" style="background: var(--danger); color: white;">Remove</button>
             </form>
           </td>
         </tr>
