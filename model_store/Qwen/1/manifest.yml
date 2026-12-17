@@ -1,9 +1,0 @@
-name: qwen
-version: 1
-type: hf_transformer
-file: .
-description: Fine-tuned Qwen SQL injection classifier
-threshold: 0.5
-malicious_label: 1
-max_length: 128
-trained_on: "custom SQLi dataset (Colab)"
