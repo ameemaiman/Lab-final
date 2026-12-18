@@ -2,7 +2,7 @@
 {% block title %}Browse Suite – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>{{ suite.name }} v{{ suite.version }}</h1>
-  <p>Showing page {{ page }} ({{ total }} samples total).</p>
+  <p>Showing page {{ page }} ({{ total }} samples total{% if metadata %}; Benign: {{ metadata.class_distribution[0] }}, Malicious: {{ metadata.class_distribution[1] }}, Duplicate (text, label) pairs: {{ metadata.duplicate_count }}{% endif %}).</p>
 
   <form method="get" class="form" style="flex-direction:row; align-items:end; gap:0.5rem; margin-bottom:1rem;">
     <label>Category
@@ -44,7 +44,19 @@
           <td>{{ r.category }}</td>
           <td>{{ r.obfuscation_level }}</td>
         </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty-state">No samples match the current filters.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+
+  {% set last_page = ((total - 1) // page_size) + 1 if total else 1 %}
+  <p>
+    {% if page > 1 %}
+      <a href="{{ url_for('suite.detail', suite_id=suite.id, category=selected_category, level=selected_level, label=selected_label, page=page-1) }}">&laquo; Previous</a>
+    {% endif %}
+    {% if page < last_page %}
+      <a href="{{ url_for('suite.detail', suite_id=suite.id, category=selected_category, level=selected_level, label=selected_label, page=page+1) }}">Next &raquo;</a>
+    {% endif %}
+  </p>
 {% endblock %}

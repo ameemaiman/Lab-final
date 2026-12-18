@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Demo Bank (vulnerable)</title>
+  <title>Demo Bank ({{ 'secure' if secure_mode else 'vulnerable' }})</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -13,6 +13,11 @@
     <a href="{{ url_for('login_form') }}">Log in</a>
     <a href="{{ url_for('search_html') }}">Search</a>
     <a href="{{ url_for('account_html') }}">Account</a>
+    {% if session.get("user_id") %}
+      <form method="post" action="{{ url_for('logout_html') }}" style="display:inline">
+        <button type="submit">Log out</button>
+      </form>
+    {% endif %}
   </nav>
   <main>
     {% with messages = get_flashed_messages(with_categories=true) %}

@@ -3,6 +3,7 @@ from flask import Blueprint, render_template, abort
 from flask_login import login_required, current_user
 from ..extensions import db
 from ..models import TestRun, TestResult
+from ..auth.policy import evaluate_policy
 from .metrics import compute_metrics, threshold_sweep, breakdown_by
 
 bp = Blueprint("results", __name__)
@@ -12,10 +13,9 @@ bp = Blueprint("results", __name__)
 @login_required
 def dashboard(run_id: int):
     run = db.session.get(TestRun, run_id)
-    if not run:
-        abort(404)
-    if run.user_id != current_user.id and current_user.role != "admin":
-        abort(404)
+    decision = evaluate_policy(current_user, "run.view", run)
+    if not decision.allowed:
+        abort(decision.status_code)
     if run.status != "done":
         return "Run is not complete yet.", 400
 
@@ -50,5 +50,7 @@ def dashboard(run_id: int):
         by_level=by_level,
         sweep=sweep,
         missed=missed[:100],  # limit for display
-        false_alarms=false_alarms[:100]
+        false_alarms=false_alarms[:100],
+        is_sampled=run.sample_limit is not None and run.sample_limit < run.suite.n_samples,
+        score_note="Model scores are raw adapter outputs (not guaranteed calibrated probabilities); decisions use score >= threshold.",
     )

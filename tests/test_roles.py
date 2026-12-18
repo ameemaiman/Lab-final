@@ -7,10 +7,25 @@ from app.models import User
 def test_admin_without_mfa_redirected_to_setup(app, client, make_user, login):
     make_user("admin1", "Correct horse battery staple", role="admin", mfa=False)
     login("admin1", "Correct horse battery staple")
-    # Hitting /admin/users should redirect to /account/mfa/setup.
-    r = client.get("/admin/users", follow_redirects=False)
-    assert r.status_code == 302
-    assert "/account/mfa/setup" in r.headers["Location"]
+    # Hitting /admin/users or any other protected route redirects to /account/mfa/setup.
+    for path in (
+        "/dashboard",
+        "/admin/users",
+        "/admin/audit",
+        "/admin/models",
+        "/live",
+        "/suites",
+        "/runs",
+        "/models",
+        "/compare",
+    ):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 302, f"Expected redirect for {path}, got {r.status_code}"
+        assert "/account/mfa/setup" in r.headers["Location"]
+    # Logout remains reachable before MFA enrolment.
+    r_logout = client.post("/logout", follow_redirects=False)
+    assert r_logout.status_code == 302
+    assert "/login" in r_logout.headers["Location"]
 
 
 def test_analyst_gets_403_on_admin_routes(app, client, make_user, login):

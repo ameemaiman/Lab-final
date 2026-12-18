@@ -19,19 +19,23 @@
           <td>{{ u.locked_until or "" }}</td>
           <td>{{ "on" if u.mfa_enabled else "off" }}</td>
           <td>
-            <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline-form">
-              {{ role_form.hidden_tag() }}
-              <input type="hidden" name="role" value="{{ 'analyst' if u.role == 'admin' else 'admin' }}">
-              <button type="submit">Make {{ 'analyst' if u.role == 'admin' else 'admin' }}</button>
-            </form>
+            {% if u.id != current_user.id %}
+              <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline-form">
+                {{ role_form.hidden_tag() }}
+                <input type="hidden" name="role" value="{{ 'analyst' if u.role == 'admin' else 'admin' }}">
+                <button type="submit">Make {{ 'analyst' if u.role == 'admin' else 'admin' }}</button>
+              </form>
+            {% endif %}
             <form method="post" action="{{ url_for('admin.unlock_user', user_id=u.id) }}" class="inline-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit">Unlock</button>
             </form>
-            <form method="post" action="{{ url_for('admin.disable_user', user_id=u.id) }}" class="inline-form">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit">Disable</button>
-            </form>
+            {% if u.id != current_user.id %}
+              <form method="post" action="{{ url_for('admin.disable_user', user_id=u.id) }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Disable</button>
+              </form>
+            {% endif %}
           </td>
         </tr>
       {% endfor %}

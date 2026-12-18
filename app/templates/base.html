@@ -24,11 +24,8 @@
           <a href="{{ url_for('auth.mfa_setup_page') }}" style="color: var(--danger); font-weight: 600;">Enable MFA</a>
         {% endif %}
         
-        {% if current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.users_page') }}">Users</a>
-        {% endif %}
-        
         {% if current_user.role == 'admin' and current_user.mfa_enabled %}
+          <a href="{{ url_for('admin.users_page') }}">Users</a>
           <a href="{{ url_for('registry.admin_models') }}">Manage Models</a>
           <a href="{{ url_for('audit.list_events') }}">Audit Log</a>
         {% endif %}
@@ -66,7 +63,8 @@
   <footer class="site-footer">
     <span>ML-WAF Test Bench &copy; 2026 | Local Use Only</span>
   </footer>
-  
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

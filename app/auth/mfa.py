@@ -2,9 +2,10 @@
 
 import base64
 import hashlib
+import hmac
 import io
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pyotp
 import qrcode
@@ -12,17 +13,17 @@ from cryptography.fernet import Fernet, InvalidToken
 
 
 def _fernet(key: str) -> Fernet:
-    """Build a Fernet instance from the configured key string."""
-    if not key:
+    """Build a Fernet instance from a valid Fernet key string."""
+    if not key or not key.strip():
         raise ValueError("MFA_ENC_KEY is not configured.")
-    # Fernet wants a url-safe base64 key of 32 bytes.
-    key_bytes = key.encode("utf-8")
+    # Fernet requires a valid 32-byte URL-safe base64 key.
     try:
-        return Fernet(key_bytes)
-    except (ValueError, TypeError):
-        # If the configured key is not a valid Fernet key, derive one deterministically.
-        digest = hashlib.sha256(key_bytes).digest()
-        return Fernet(base64.urlsafe_b64encode(digest))
+        return Fernet(key.strip().encode("utf-8"))
+    except (ValueError, TypeError) as exc:
+        raise ValueError(
+            "MFA_ENC_KEY must be a valid Fernet key. Generate one with: "
+            'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+        ) from exc
 
 
 def encrypt_secret(secret: str, key: str) -> str:
@@ -31,10 +32,11 @@ def encrypt_secret(secret: str, key: str) -> str:
 
 
 def decrypt_secret(token: str, key: str) -> str:
-    """Decrypt an encrypted secret; raise ValueError on failure."""
+    """Decrypt an encrypted secret; raise ValueError on invalid key or ciphertext."""
+    fernet = _fernet(key)
     try:
-        return _fernet(key).decrypt(token.encode("utf-8")).decode("utf-8")
-    except InvalidToken as exc:
+        return fernet.decrypt(token.encode("utf-8")).decode("utf-8")
+    except (InvalidToken, AttributeError, TypeError) as exc:
         raise ValueError("MFA secret could not be decrypted.") from exc
 
 
@@ -58,9 +60,9 @@ def qr_data_uri(uri: str) -> str:
 
 
 def current_step(secret: str) -> int:
-    """Return the current TOTP time step."""
+    """Return the current UTC TOTP time step."""
     totp = pyotp.TOTP(secret)
-    return int(totp.timecode(datetime.now()))
+    return int(totp.timecode(datetime.now(timezone.utc)))
 
 
 def verify_totp(secret: str, code: str, last_step: int) -> tuple[bool, int]:
@@ -68,15 +70,17 @@ def verify_totp(secret: str, code: str, last_step: int) -> tuple[bool, int]:
 
     Returns (ok, step_of_the_matched_code). On failure, step is unchanged.
     """
+    if not code or not code.isdigit() or len(code) != 6:
+        return False, last_step
     totp = pyotp.TOTP(secret)
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     if not totp.verify(code, for_time=now, valid_window=1):
         return False, last_step
-    # Find which of the candidate windows matched using the same timestamp.
+    # Find which of the candidate windows matched using the same UTC timestamp.
     base_step = int(totp.timecode(now))
     for offset in (-1, 0, 1):
         step = base_step + offset
-        if totp.generate_otp(step) == code:
+        if hmac.compare_digest(totp.generate_otp(step), code):
             if step <= last_step:
                 return False, last_step
             return True, step

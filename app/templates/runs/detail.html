@@ -1,19 +1,35 @@
 {% extends "base.html" %}
+{% block title %}Run #{{ run.id }} – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>Run #{{ run.id }}</h1>
-  <p>Model: <strong>{{ run.model.name }}</strong> | Suite: <strong>{{ run.suite.name }}</strong> | Threshold: {{ run.threshold }}</p>
-  
+  <p>Model: <strong>{{ run.model.name }} v{{ run.model.version }}</strong> | Suite: <strong>{{ run.suite.name }} v{{ run.suite.version }}</strong> | Threshold: {{ run.threshold }}</p>
+
   <div id="run-status-container" data-run-id="{{ run.id }}">
-    <p id="progress-text">
-      {% if run.status == "done" %}Done. Loading results...{% else %}Initializing...{% endif %}
+    <p id="progress-text" aria-live="polite">
+      {% if run.status == "done" %}Done. Loading results...
+      {% elif run.status == "failed" %}Run failed.
+      {% elif run.status == "cancelled" %}Run cancelled.
+      {% elif run.status == "queued" %}Queued...
+      {% else %}{{ run.n_done }} / {{ run.n_total }} processed{% endif %}
     </p>
-    
+
     <div style="width: 100%; background: #eee; border-radius: 4px; height: 20px; margin-bottom: 1rem;">
-      <div id="progress-bar" style="height: 100%; background: #2f6fed; border-radius: 4px; width: {{ (run.n_done / run.n_total * 100) if run.n_total > 0 else 0 }}%;"></div>
+      <div id="progress-bar" style="height: 100%; background: {% if run.status == 'failed' %}#e53e3e{% elif run.status == 'cancelled' %}#718096{% else %}#593c8f{% endif %}; border-radius: 4px; width: {{ (run.n_done / run.n_total * 100) if run.n_total > 0 else 0 }}%;"></div>
     </div>
 
-    <div id="error-box" style="display:none; color: red; padding: 1rem; border: 1px solid red;"></div>
+    {% if run.status in ('queued', 'running') %}
+      <form id="cancel-run-form" method="post" action="{{ url_for('runner.cancel', run_id=run.id) }}" class="inline-form"
+            data-confirm="Cancel run #{{ run.id }}? Partial results will be discarded.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn-secondary">Cancel Run</button>
+      </form>
+    {% endif %}
+
+    <div id="error-box" style="{% if run.status == 'failed' and run.error_message %}display:block;{% else %}display:none;{% endif %} color: #e53e3e; padding: 1rem; border: 1px solid #e53e3e; margin-top: 1rem;">
+      {% if run.status == 'failed' and run.error_message %}{{ run.error_message }}{% endif %}
+    </div>
   </div>
+  <p style="margin-top: 1.5rem;"><a href="{{ url_for('runner.list_runs') }}">&laquo; Back to Test Runs</a></p>
 {% endblock %}
 
 {% block extra_js %}

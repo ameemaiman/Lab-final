@@ -5,37 +5,51 @@
   
   <div class="grid-2">
     <div>
-      <h2>Settings</h2>
-      <form method="post" action="{{ url_for('live.update_settings') }}" class="form">
-        {{ settings_form.hidden_tag() }}
-        <label>Model
-          {{ settings_form.model_id() }}
-        </label>
-        <label>Threshold
-          {{ settings_form.threshold(step="0.05") }}
-        </label>
-        <label>
-          {{ settings_form.firewall_on() }} Firewall Enabled
-        </label>
-        <button type="submit">Save Settings</button>
-      </form>
-      <p>Current: <strong>{{ active_model.name if active_model else "None" }}</strong> | Firewall: <strong>{{ "ON" if firewall_on else "OFF" }}</strong></p>
+      <h2>{% if can_configure_firewall %}Settings{% else %}Firewall Status{% endif %}</h2>
+      {% if can_configure_firewall %}
+        <form method="post" action="{{ url_for('live.update_settings') }}" class="form">
+          {{ settings_form.hidden_tag() }}
+          <label>Model
+            {{ settings_form.model_id() }}
+          </label>
+          <label>Threshold
+            {{ settings_form.threshold(step="0.05") }}
+          </label>
+          <label>
+            {{ settings_form.firewall_on() }} Firewall Enabled
+          </label>
+          <label>
+            {{ settings_form.lab_enabled() }} Testing Lab Enabled
+          </label>
+          <button type="submit">Save Settings</button>
+        </form>
+      {% endif %}
+      <p>
+        Current: <strong>{{ active_model.name if active_model else "None" }}</strong> |
+        Threshold: <strong>{{ "%.2f"|format(threshold) }}</strong> |
+        Firewall: <strong>{{ "ON" if firewall_on else "OFF" }}</strong> |
+        Lab: <strong>{{ "ON" if lab_enabled else "OFF" }}</strong>
+      </p>
     </div>
 
     <div>
       <h2>Test Payloads</h2>
-      <form method="post" action="{{ url_for('live.gateway_login') }}" class="form">
-        {{ login_form.hidden_tag() }}
-        <label>Login Username {{ login_form.username() }}</label>
-        <label>Login Password {{ login_form.password() }}</label>
-        <button type="submit">Send Login</button>
-      </form>
-      <hr>
-      <form method="post" action="{{ url_for('live.gateway_search') }}" class="form">
-        {{ search_form.hidden_tag() }}
-        <label>Search Query {{ search_form.q() }}</label>
-        <button type="submit">Send Search</button>
-      </form>
+      {% if can_execute_lab %}
+        <form method="post" action="{{ url_for('live.gateway_login') }}" class="form">
+          {{ login_form.hidden_tag() }}
+          <label>Login Username {{ login_form.username() }}</label>
+          <label>Login Password {{ login_form.password() }}</label>
+          <button type="submit">Send Login</button>
+        </form>
+        <hr>
+        <form method="post" action="{{ url_for('live.gateway_search') }}" class="form">
+          {{ search_form.hidden_tag() }}
+          <label>Search Query {{ search_form.q() }}</label>
+          <button type="submit">Send Search</button>
+        </form>
+      {% else %}
+        <p class="flash flash-warning">The testing laboratory is currently disabled by an administrator.</p>
+      {% endif %}
     </div>
   </div>
 
@@ -53,26 +67,33 @@
         <p style="color: red;">Error: {{ result.message }}</p>
       {% else %}
         <p><strong>Bank Response:</strong></p>
-        <pre>{{ result.bank_body | tojson(indent=2) if result.bank_body else "No response" }}</pre>
+        {% if result.bank_unreachable %}
+          <p class="flash flash-error">Demo Bank (127.0.0.1:5001) is unreachable. Start it with: <code>python -m demo_bank.run</code></p>
+        {% else %}
+          <pre>{{ result.bank_body | tojson(indent=2) if result.bank_body else "No response" }}</pre>
+        {% endif %}
       {% endif %}
     </div>
   {% endif %}
 
-  <h2 style="margin-top: 3rem;">Recent Events</h2>
+  <h2 style="margin-top: 3rem;">{% if can_view_all_events %}Recent Events{% else %}My Recent Events{% endif %}</h2>
   <table class="data-table">
     <thead>
-      <tr><th>Time</th><th>Endpoint</th><th>Preview</th><th>Score</th><th>Verdict</th><th>Forwarded</th></tr>
+      <tr><th>Time</th><th>Endpoint</th><th>Model</th><th>Preview</th><th>Score</th><th>Verdict</th><th>Forwarded</th></tr>
     </thead>
     <tbody>
       {% for e in events %}
         <tr>
           <td>{{ e.timestamp.strftime('%H:%M:%S') }}</td>
           <td>{{ e.endpoint }}</td>
-          <td><code>{{ e.input_preview }}</code></td>
+          <td>{{ (e.model.name ~ " v" ~ e.model.version) if e.model else "—" }}</td>
+          <td><code>{{ e.input_preview or "—" }}</code></td>
           <td>{{ "%.2f"|format(e.score) if e.score is not none else "-" }}</td>
           <td>{{ e.verdict }}</td>
           <td>{{ "yes" if e.forwarded else "no" }}</td>
         </tr>
+      {% else %}
+        <tr><td colspan="7" class="empty-state">No firewall events recorded yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

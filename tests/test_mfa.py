@@ -125,3 +125,116 @@ def test_mfa_lockout_not_reset_by_password_relogin(app, client, make_user, login
     with app.app_context():
         user = _db.session.get(User, user_id)
         assert user.is_locked() is True
+
+
+def test_mfa_setup_refresh_preserves_pending_secret_and_blocks_replay(
+    app, client, make_user, login, totp_code
+):
+    import re
+
+    _, pwd, _ = make_user("enrol_refresh", "Correct horse battery staple", mfa=False)
+    login("enrol_refresh", pwd)
+
+    r1 = client.get("/account/mfa/setup")
+    r2 = client.get("/account/mfa/setup")
+    assert r1.status_code == 200 and r2.status_code == 200
+    s1 = re.search(rb'<pre class="mfa-secret">([A-Z2-7]+)</pre>', r1.data).group(1).decode("ascii")
+    s2 = re.search(rb'<pre class="mfa-secret">([A-Z2-7]+)</pre>', r2.data).group(1).decode("ascii")
+    assert s1 == s2
+
+    # Invalid code fails with 400 and preserves the same pending secret.
+    r_bad = client.post("/account/mfa/setup", data={"code": "000000"})
+    assert r_bad.status_code == 400
+    s_bad = re.search(rb'<pre class="mfa-secret">([A-Z2-7]+)</pre>', r_bad.data).group(1).decode("ascii")
+    assert s_bad == s1
+
+    code = totp_code(s1)
+    r_ok = client.post("/account/mfa/setup", data={"code": code})
+    assert r_ok.status_code == 200
+    assert b"MFA enabled" in r_ok.data
+
+    # Enrolment TOTP code cannot be replayed immediately on login.
+    client.post("/logout")
+    login("enrol_refresh", pwd)
+    r_replay = client.post("/login/mfa", data={"code": code})
+    assert r_replay.status_code == 401
+    assert b"Invalid code." in r_replay.data
+
+
+def test_invalid_totp_codes_and_replay_window(app, client, make_user, login):
+    import time
+    import pyotp
+    from app.auth.mfa import verify_totp
+
+    _, pwd, secret = make_user("totp_invalid", "Correct horse battery staple", mfa=True)
+    login("totp_invalid", pwd)
+
+    r_short = client.post("/login/mfa", data={"code": "abc"})
+    assert r_short.status_code == 400
+
+    r_wrong = client.post("/login/mfa", data={"code": "000000"})
+    assert r_wrong.status_code == 401
+    assert b"Invalid code." in r_wrong.data
+
+    totp = pyotp.TOTP(secret)
+    current_step = int(time.time()) // 30
+    prev_code = totp.generate_otp(current_step - 1)
+    ok, _ = verify_totp(secret, prev_code, last_step=current_step)
+    assert ok is False
+    ok_non_digit, _ = verify_totp(secret, "abcdef", last_step=-1)
+    assert ok_non_digit is False
+
+
+def test_recovery_codes_hashed_at_rest_and_invalid_rejected(app, client, make_user, login):
+    user_id, pwd, _ = make_user("rc_hash", "Correct horse battery staple", mfa=True)
+    raw = "0123456789abcdef"
+    with app.app_context():
+        _db.session.add(RecoveryCode(user_id=user_id, code_hash=hash_recovery_code(raw)))
+        _db.session.commit()
+        stored = _db.session.execute(
+            _db.select(RecoveryCode).filter_by(user_id=user_id)
+        ).scalar_one()
+        assert stored.code_hash != raw
+        assert len(stored.code_hash) == 64
+
+    login("rc_hash", pwd)
+    r = client.post("/login/mfa", data={"code": "fedcba9876543210"})
+    assert r.status_code == 401
+    assert b"Invalid code." in r.data
+
+
+def test_mfa_key_validation_strict():
+    from cryptography.fernet import Fernet
+
+    valid_key = Fernet.generate_key().decode("ascii")
+    other_key = Fernet.generate_key().decode("ascii")
+    secret = new_totp_secret()
+    token = encrypt_secret(secret, valid_key)
+    assert decrypt_secret(token, valid_key) == secret
+
+    for bad_key in ("", "   ", "not-a-valid-fernet-key"):
+        with pytest.raises(ValueError):
+            encrypt_secret(secret, bad_key)
+        with pytest.raises(ValueError):
+            decrypt_secret(token, bad_key)
+
+    with pytest.raises(ValueError, match="could not be decrypted"):
+        decrypt_secret(token, other_key)
+    with pytest.raises(ValueError, match="could not be decrypted"):
+        decrypt_secret("not-a-fernet-token", valid_key)
+
+
+def test_qr_code_is_valid_png_and_otpauth_uri():
+    import base64
+    from app.auth.mfa import provisioning_uri, qr_data_uri
+
+    secret = new_totp_secret()
+    uri = provisioning_uri(secret, "alice")
+    assert uri.startswith("otpauth://totp/")
+    assert "alice" in uri
+    assert secret in uri
+
+    data_uri = qr_data_uri(uri)
+    assert data_uri.startswith("data:image/png;base64,")
+    png_bytes = base64.b64decode(data_uri.split(",", 1)[1])
+    assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")

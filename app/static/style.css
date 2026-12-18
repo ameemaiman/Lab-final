@@ -63,8 +63,10 @@ h1, h2, h3, .brand {
 
 .site-nav {
   display: flex;
-  gap: 1.2rem;
+  flex-wrap: wrap;
+  gap: 1rem;
   align-items: center;
+  justify-content: flex-end;
 }
 
 .site-nav a {
@@ -129,6 +131,12 @@ button:hover, .btn:hover {
   padding: 0;
 }
 .link-button:hover { background: none; color: var(--primary-hover); box-shadow: none; transform: none; }
+.inline-form { display: inline; margin-right: 0.35rem; }
+.field-error { color: var(--danger); font-size: 0.875rem; font-weight: 500; }
+.empty-state { color: var(--text-muted); text-align: center; font-style: italic; }
+.table-wrap { width: 100%; overflow-x: auto; }
+button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 3px solid rgba(89, 60, 143, 0.35); outline-offset: 2px; }
+button:disabled { opacity: 0.65; cursor: not-allowed; transform: none; box-shadow: none; }
 
 /* --- Forms --- */
 .form {
@@ -223,6 +231,12 @@ button:hover, .btn:hover {
 .metric-value { font-size: 2.5rem; font-weight: 800; color: var(--primary); margin: 0; }
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem; }
+@media (max-width: 768px) {
+  .site-header { flex-direction: column; align-items: flex-start; gap: 0.75rem; padding: 1rem; }
+  .site-nav { justify-content: flex-start; gap: 0.75rem; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .data-table { display: block; overflow-x: auto; }
+}
 
 /* --- Flash Messages --- */
 .flashes { list-style: none; padding: 0; margin: 0 0 2rem 0; }

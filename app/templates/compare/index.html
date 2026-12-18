@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Compare Runs – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>Compare Runs</h1>
   
@@ -29,31 +30,41 @@
 
         <div class="grid-2">
       <div>
-        <h2>Run A: {{ run_a.model.name }} (Run {{ run_a.id }})</h2>
+        <h2>Run A: {{ run_a.model.name }} v{{ run_a.model.version }} (Run {{ run_a.id }})</h2>
         <a href="{{ url_for('export.export_run', run_id=run_a.id, format='md') }}">Export MD</a> | 
         <a href="{{ url_for('export.export_run', run_id=run_a.id, format='csv') }}">Export CSV</a>
       </div>
       <div>
-        <h2>Run B: {{ run_b.model.name }} (Run {{ run_b.id }})</h2>
+        <h2>Run B: {{ run_b.model.name }} v{{ run_b.model.version }} (Run {{ run_b.id }})</h2>
         <a href="{{ url_for('export.export_run', run_id=run_b.id, format='md') }}">Export MD</a> |
         <a href="{{ url_for('export.export_run', run_id=run_b.id, format='csv') }}">Export CSV</a>
       </div>
     </div>
+    <p><small>Aligned samples: {{ common_sample_count }}{% if score_note %} | {{ score_note }}{% endif %}</small></p>
 
     <table class="data-table" style="margin-top:1rem;">
       <thead><tr><th>Metric</th><th>Run A</th><th>Run B</th><th>Difference (B - A)</th></tr></thead>
       <tbody>
-        {% for key in ["recall", "fpr", "precision", "f1"] %}
+        {% for key, label, is_ms in [
+          ("accuracy", "Accuracy", false),
+          ("recall", "Recall", false),
+          ("fpr", "FPR", false),
+          ("fnr", "FNR", false),
+          ("precision", "Precision", false),
+          ("f1", "F1", false),
+          ("roc_auc", "ROC-AUC", false),
+          ("latency_mean", "Mean Latency (ms)", true),
+        ] %}
           {% set val_a = m_a[key] %}
           {% set val_b = m_b[key] %}
           <tr>
-            <td>{{ key | upper }}</td>
-            <td>{{ "%.4f"|format(val_a) if val_a is not none else "-" }}</td>
-            <td>{{ "%.4f"|format(val_b) if val_b is not none else "-" }}</td>
+            <td>{{ label }}</td>
+            <td>{% if val_a is not none %}{{ "%.1f ms"|format(val_a) if is_ms else "%.4f"|format(val_a) }}{% else %}—{% endif %}</td>
+            <td>{% if val_b is not none %}{{ "%.1f ms"|format(val_b) if is_ms else "%.4f"|format(val_b) }}{% else %}—{% endif %}</td>
             <td>
               {% if val_a is not none and val_b is not none %}
-                {{ "%+.4f"|format(val_b - val_a) }}
-              {% else %}-{% endif %}
+                {{ "%+.1f ms"|format(val_b - val_a) if is_ms else "%+.4f"|format(val_b - val_a) }}
+              {% else %}—{% endif %}
             </td>
           </tr>
         {% endfor %}
@@ -85,6 +96,8 @@
             <td>{{ "Malicious" if d.pred_a == 1 else "Benign" }} ({{ "%.2f"|format(d.score_a) }})</td>
             <td>{{ "Malicious" if d.pred_b == 1 else "Benign" }} ({{ "%.2f"|format(d.score_b) }})</td>
           </tr>
+        {% else %}
+          <tr><td colspan="4" class="empty-state">No prediction disagreements on the aligned samples.</td></tr>
         {% endfor %}
       </tbody>
     </table>

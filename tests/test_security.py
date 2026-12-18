@@ -8,8 +8,28 @@ def test_security_headers(client):
     assert "Content-Security-Policy" in r.headers
     assert "X-Content-Type-Options" in r.headers
     assert r.headers["X-Content-Type-Options"] == "nosniff"
+    assert r.headers["X-Frame-Options"] == "DENY"
     assert "Referrer-Policy" in r.headers
+    assert "Permissions-Policy" in r.headers
     assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+
+
+def test_hsts_in_prod_and_no_store_on_authenticated_pages(monkeypatch, client, make_user, login):
+    from app import create_app
+
+    monkeypatch.setenv("SECRET_KEY", "prod-header-test-secret-value-123456")
+    monkeypatch.setenv("PEPPER", "prod-header-test-pepper-value-123456")
+    monkeypatch.setenv("MFA_ENC_KEY", "kZ2m6n3v0Qb9wS1xT4yA7cE0gJ2lN5pR8uX1zB3dF6h=")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+    prod_app = create_app("prod")
+    r_prod = prod_app.test_client().get("/")
+    assert "Strict-Transport-Security" in r_prod.headers
+
+    _, pw, _ = make_user("cache_user", "Password123456!", role="analyst")
+    login("cache_user", pw)
+    r_auth = client.get("/dashboard")
+    assert r_auth.status_code == 200
+    assert "no-store" in r_auth.headers.get("Cache-Control", "")
 
 def test_rate_limiting_on_login(client):
     """Hit the login endpoint 6 times to trigger the 5/minute limit."""

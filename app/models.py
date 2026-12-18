@@ -75,7 +75,7 @@ class AuditLog(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True, index=True)
     event_type = db.Column(db.String(64), nullable=False, index=True)
     ip_address = db.Column(db.String(64), nullable=True)
     details = db.Column(db.Text, nullable=True)      # canonical JSON, no secrets
@@ -100,7 +100,7 @@ class RegisteredModel(db.Model):
     file_hashes_json = db.Column(db.Text, nullable=False)
     threshold = db.Column(db.Float, nullable=False, default=0.5)
     status = db.Column(db.String(16), nullable=False, default="active")
-    registered_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    registered_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
 
     registrar = db.relationship("User", foreign_keys=[registered_by])
@@ -117,9 +117,9 @@ class LiveEvent(db.Model):
     __tablename__ = "live_event"
     
     id = db.Column(db.Integer, primary_key=True)
-    timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    model_id = db.Column(db.Integer, db.ForeignKey("registered_model.id"), nullable=True)
+    timestamp = db.Column(db.DateTime(timezone=True), nullable=False, default=_utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    model_id = db.Column(db.Integer, db.ForeignKey("registered_model.id"), nullable=True, index=True)
     endpoint = db.Column(db.String(32), nullable=False)
     input_preview = db.Column(db.String(255), nullable=True)
     score = db.Column(db.Float, nullable=True)
@@ -127,9 +127,14 @@ class LiveEvent(db.Model):
     forwarded = db.Column(db.Boolean, nullable=False)
     bank_status = db.Column(db.Integer, nullable=True)
     latency_ms = db.Column(db.Integer, nullable=True)
+
+    model = db.relationship("RegisteredModel")
 class TestSuite(db.Model):
     """A loaded version of a test suite."""
     __tablename__ = "test_suite"
+    __table_args__ = (
+        db.Index("uq_test_suite_name_version", "name", "version", unique=True),
+    )
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(64), nullable=False)
     version = db.Column(db.String(32), nullable=False)
@@ -148,17 +153,17 @@ class SuiteSample(db.Model):
     category = db.Column(db.String(32), nullable=False)
     obfuscation_level = db.Column(db.Integer, nullable=False)
     
-    suite = db.relationship("TestSuite", backref="samples")
+    suite = db.relationship("TestSuite", backref=db.backref("samples", cascade="all, delete-orphan"))
 class TestRun(db.Model):
     """A job running a model over a test suite."""
     __tablename__ = "test_run"
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
-    model_id = db.Column(db.Integer, db.ForeignKey("registered_model.id"), nullable=False)
-    suite_id = db.Column(db.Integer, db.ForeignKey("test_suite.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    model_id = db.Column(db.Integer, db.ForeignKey("registered_model.id"), nullable=False, index=True)
+    suite_id = db.Column(db.Integer, db.ForeignKey("test_suite.id"), nullable=False, index=True)
     
     threshold = db.Column(db.Float, nullable=False)
-    status = db.Column(db.String(16), nullable=False, default="queued") # queued, running, done, failed
+    status = db.Column(db.String(16), nullable=False, default="queued", index=True) # queued, running, done, failed
     n_total = db.Column(db.Integer, nullable=False, default=0)
     n_done = db.Column(db.Integer, nullable=False, default=0)
     sample_limit = db.Column(db.Integer, nullable=True)
@@ -178,7 +183,7 @@ class TestResult(db.Model):
     __tablename__ = "test_result"
     id = db.Column(db.Integer, primary_key=True)
     run_id = db.Column(db.Integer, db.ForeignKey("test_run.id"), nullable=False, index=True)
-    sample_id = db.Column(db.Integer, db.ForeignKey("suite_sample.id"), nullable=False)
+    sample_id = db.Column(db.Integer, db.ForeignKey("suite_sample.id"), nullable=False, index=True)
     
     score = db.Column(db.Float, nullable=False)
     predicted_label = db.Column(db.Integer, nullable=False)

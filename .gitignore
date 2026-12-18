@@ -1,5 +1,18 @@
 # Secrets
 .env
 
+# Python / tests
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local databases & backups (do not commit newly created DBs)
+bank.db
+instance/backups/
+*.db-journal
+*.db-wal
+*.db-shm
+
 # Model store (large binaries)
 model_store/

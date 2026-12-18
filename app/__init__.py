@@ -8,8 +8,10 @@ from dotenv import load_dotenv
 from flask import Flask, flash, redirect, request, url_for
 from flask_login import current_user
 
-from .config import CONFIGS
-from .extensions import csrf, db, login_manager, limiter
+from .config import CONFIGS, _REPO_ROOT
+
+_DOTENV_PATH = os.path.join(_REPO_ROOT, ".env")
+from .extensions import csrf, db, login_manager, limiter, migrate
 from .error_handlers import register_error_handlers
 from .live import bp as live_bp
 from .runner import bp as runner_bp
@@ -19,7 +21,7 @@ from .results import bp as results_bp
 def create_app(config_name: str | None = None) -> Flask:
     """Build and configure the Flask app for the given environment."""
     if config_name != "test":
-        load_dotenv()
+        load_dotenv(_DOTENV_PATH)
 
     if config_name is None:
         config_name = os.environ.get("APP_CONFIG", "dev")
@@ -32,6 +34,7 @@ def create_app(config_name: str | None = None) -> Flask:
 
     # 1. Initialize Extensions
     db.init_app(app)
+    migrate.init_app(app, db, render_as_batch=True, directory=os.path.join(_REPO_ROOT, "migrations"))
     login_manager.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
@@ -51,8 +54,14 @@ def create_app(config_name: str | None = None) -> Flask:
             "frame-ancestors 'none'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if not app.debug and app.config.get("SESSION_COOKIE_SECURE"):
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if current_user.is_authenticated and response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Pragma"] = "no-cache"
         return response
 
     login_manager.login_view = "auth.login_page"
@@ -107,10 +116,99 @@ def create_app(config_name: str | None = None) -> Flask:
     # 6. CLI Commands
     @app.cli.command("init-db")
     def init_db() -> None:
-        """Create all database tables."""
+        """Initialize a fresh database via migrations or verify an existing database schema."""
+        from flask_migrate import upgrade as migrate_upgrade
+        from sqlalchemy import inspect as sa_inspect
+
+        migrations_dir = os.path.join(_REPO_ROOT, "migrations")
         with app.app_context():
-            db.create_all()
+            db_file = db.engine.url.database
+            if db.engine.url.drivername.startswith("sqlite") and db_file and db_file != ":memory:":
+                parent = os.path.dirname(os.path.abspath(db_file))
+                os.makedirs(parent, exist_ok=True)
+
+            inspector = sa_inspect(db.engine)
+            existing_tables = set(inspector.get_table_names())
+            app_tables = set(db.metadata.tables.keys())
+
+            # Fresh database: apply Alembic migrations end-to-end.
+            if not (existing_tables & app_tables) and os.path.isdir(migrations_dir):
+                migrate_upgrade()
+                print("Database initialised via migrations.")
+                return
+
+            if not existing_tables:
+                db.create_all()
+
+            inspector = sa_inspect(db.engine)
+            existing_tables = set(inspector.get_table_names())
+            drifts: list[str] = []
+            for table_name, table in sorted(db.metadata.tables.items()):
+                if table_name not in existing_tables:
+                    drifts.append(f"missing table '{table_name}'")
+                    continue
+                existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+                missing_cols = sorted(
+                    col.name for col in table.columns if col.name not in existing_cols
+                )
+                if missing_cols:
+                    drifts.append(
+                        f"table '{table_name}' missing columns: {', '.join(missing_cols)}"
+                    )
+            if drifts:
+                print(
+                    "WARNING: Existing database schema differs from models (create_all does not alter existing tables): "
+                    + "; ".join(drifts)
+                )
+                print("Back up the database with 'flask --app run.py backup-db' and run migrations.")
+                raise SystemExit(1)
+            if "alembic_version" not in existing_tables and os.path.isdir(migrations_dir):
+                print(
+                    "Database tables exist without migration metadata. "
+                    "Back up first ('flask --app run.py backup-db'), then run "
+                    "'flask --app run.py db stamp 0001_baseline_schema' and 'flask --app run.py db upgrade'."
+                )
+                return
         print("Database initialised.")
+
+    @app.cli.command("backup-db")
+    @click.option("--dest", default=None, help="Destination path for the SQLite backup file.")
+    def backup_db(dest: str | None) -> None:
+        """Create a consistent online backup of the SQLite testbench database."""
+        import sqlite3
+        from datetime import datetime, timezone
+
+        with app.app_context():
+            url = db.engine.url
+            if not url.drivername.startswith("sqlite") or not url.database or url.database == ":memory:":
+                print("backup-db only supports file-backed SQLite databases.")
+                raise SystemExit(1)
+
+            src_path = os.path.abspath(url.database)
+            if not os.path.exists(src_path):
+                print(f"Database file not found: {src_path}")
+                raise SystemExit(1)
+
+            if dest is None:
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                backup_dir = os.path.join(os.path.dirname(src_path), "backups")
+                os.makedirs(backup_dir, exist_ok=True)
+                dest_path = os.path.join(backup_dir, f"testbench_{stamp}.db")
+            else:
+                dest_path = os.path.abspath(dest)
+                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+
+            src_conn = sqlite3.connect(f"file:{src_path}?mode=ro", uri=True)
+            dst_conn = sqlite3.connect(dest_path)
+            try:
+                src_conn.backup(dst_conn)
+                check = dst_conn.execute("PRAGMA integrity_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise RuntimeError(f"Backup integrity check failed: {check}")
+            finally:
+                dst_conn.close()
+                src_conn.close()
+            print(f"Backup verified at {dest_path}")
 
     @app.cli.command("create-admin")
     @click.argument("username", required=False)
@@ -138,6 +236,8 @@ def create_app(config_name: str | None = None) -> Flask:
             raise SystemExit(1)
 
         with app.app_context():
+            from .audit.service import log_event
+
             user = db.session.execute(
                 db.select(User).filter_by(username=username)
             ).scalar_one_or_none()
@@ -145,11 +245,16 @@ def create_app(config_name: str | None = None) -> Flask:
             if user is None:
                 user = User(username=username, password_hash=pwd_hash, role="admin")
                 db.session.add(user)
+                db.session.flush()
+                log_event("admin_created", user_id=user.id, details={"username": username})
                 print(f"Admin {username} created. They will be forced to set up MFA on first login.")
             else:
                 user.password_hash = pwd_hash
                 user.role = "admin"
                 user.active = True
+                user.failed_login_count = 0
+                user.locked_until = None
+                log_event("admin_updated", user_id=user.id, details={"username": username})
                 print(f"Admin {username} updated.")
             db.session.commit()
 
@@ -183,10 +288,15 @@ def create_app(config_name: str | None = None) -> Flask:
     @click.argument("filepath")
     @click.option("--name", default="suite")
     @click.option("--version", default="1")
-    def load_suite(filepath: str, name: str, version: str) -> None:
+    @click.option("--deduplicate", is_flag=True, help="Drop exact duplicate (text, label) rows.")
+    def load_suite(filepath: str, name: str, version: str, deduplicate: bool) -> None:
         """Load a CSV file into the database as a test suite."""
         from .suite.loader import load_suite_csv
         with app.app_context():
-            load_suite_csv(filepath, name, version)
+            try:
+                load_suite_csv(filepath, name, version, deduplicate=deduplicate)
+            except (ValueError, OSError) as exc:
+                print(f"FAIL: {exc}")
+                raise SystemExit(1)
 
     return app

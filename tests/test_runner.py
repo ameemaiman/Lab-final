@@ -6,16 +6,17 @@ from app.extensions import db as _db
 # Tell pytest not to try to collect this SQLAlchemy model as a test class
 TestRun.__test__ = False
 
-def test_start_run(app, make_user):
+def test_start_run(app, make_user, tmp_path, monkeypatch):
     user_id, _, _ = make_user("analyst1", "Password123456!")
-    
+    monkeypatch.setitem(app.config, "MODEL_STORE_DIR", str(tmp_path))
+
     with app.app_context():
         # We need a model and suite. Let's mock them for the test.
         from app.models import RegisteredModel, TestSuite, SuiteSample
         from app.registry.service import register
         import os
-        
-        # 1. Create dummy model
+
+        # 1. Create dummy model inside isolated tmp_path (never pollute model_store/).
         pkg = os.path.join(app.config["MODEL_STORE_DIR"], "dummy")
         os.makedirs(pkg, exist_ok=True)
         with open(os.path.join(pkg, "manifest.yml"), "w") as f:

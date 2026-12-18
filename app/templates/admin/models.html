@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Manage Models – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>Manage Models</h1>
   <h2>Unregistered Packages</h2>
@@ -41,12 +42,14 @@
               </form>
             {% endif %}
             <form method="post" action="{{ url_for('registry.delete_model', model_id=m.id) }}" class="inline-form"
-                  onsubmit="return confirm('Remove {{ m.name }} from the registry? Files on disk are not deleted.');">
+                  data-confirm="Remove {{ m.name }} from the registry? Historical live firewall events are kept with the model detached; files on disk are not deleted.">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" style="background: var(--danger); color: white;">Remove</button>
             </form>
           </td>
         </tr>
+      {% else %}
+        <tr><td colspan="4" class="empty-state">No models registered yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

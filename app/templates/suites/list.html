@@ -15,6 +15,8 @@
           <td><code>{{ s.sha256[:12] }}…</code></td>
           <td><a href="{{ url_for('suite.detail', suite_id=s.id) }}">Browse</a></td>
         </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty-state">No test suites loaded yet. Use <code>flask load-suite</code> to import a dataset.</td></tr>
       {% endfor %}
     </tbody>
   </table>

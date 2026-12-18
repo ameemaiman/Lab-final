@@ -1,5 +1,6 @@
 """Registration, login, MFA and logout routes."""
 
+import hmac
 from datetime import datetime, timedelta, timezone
 
 from flask import (
@@ -13,9 +14,9 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required, login_user, logout_user
+from sqlalchemy.exc import IntegrityError
 from ..extensions import db, limiter
 from ..audit.service import log_event
-from ..extensions import db
 from ..models import RecoveryCode, User
 from .forms import (
     LoginForm,
@@ -38,6 +39,7 @@ from .security import (
     dummy_verify,
     hash_password,
     needs_rehash,
+    password_fingerprint,
     validate_password,
     verify_password,
 )
@@ -73,26 +75,41 @@ def _touch_last_seen() -> None:
 
 def _clear_pending() -> None:
     """Remove the pending-MFA session keys."""
-    for key in ("pending_user_id", "pending_started"):
+    for key in ("pending_user_id", "pending_started", "pending_pwd_fp"):
         session.pop(key, None)
 
 
 def _complete_login(user: User) -> None:
-    """Start a fresh authenticated session with idle and absolute lifetime tracking."""
+    """Start a fresh authenticated session with idle, lifetime, and password tracking."""
     session.clear()
     session.permanent = True
     login_user(user)
     now_iso = _now().isoformat()
     session["login_at"] = now_iso
     session["last_seen"] = now_iso
+    session["pwd_fp"] = password_fingerprint(user.password_hash)
 
 
 @bp.before_app_request
 def _enforce_idle_timeout():
-    """Log out authenticated users past the idle timeout or absolute lifetime."""
+    """Log out authenticated users past timeout, lifetime, or password change."""
     if request.endpoint == "static" or not current_user.is_authenticated:
         return None
     now = _now()
+
+    fresh_hash = db.session.execute(
+        db.select(User.password_hash).where(User.id == current_user.id)
+    ).scalar_one_or_none()
+    stored_fp = session.get("pwd_fp")
+    if (
+        not fresh_hash
+        or not stored_fp
+        or not hmac.compare_digest(stored_fp, password_fingerprint(fresh_hash))
+    ):
+        logout_user()
+        session.clear()
+        flash("Session expired. Please log in again.", "warning")
+        return redirect(url_for("auth.login_page"))
 
     lifetime = current_app.config["PERMANENT_SESSION_LIFETIME"]
     max_age = (
@@ -101,16 +118,13 @@ def _enforce_idle_timeout():
         else float(lifetime)
     )
     login_at = _parse_iso_utc(session.get("login_at"))
-    if login_at and (now - login_at).total_seconds() > max_age:
-        logout_user()
-        session.clear()
-        flash("Session expired. Please log in again.", "warning")
-        return redirect(url_for("auth.login_page"))
-
     last_seen = _parse_iso_utc(session.get("last_seen"))
-    if last_seen and (
-        now - last_seen
-    ).total_seconds() > current_app.config["IDLE_TIMEOUT_SECONDS"]:
+    if (
+        login_at is None
+        or last_seen is None
+        or (now - login_at).total_seconds() > max_age
+        or (now - last_seen).total_seconds() > current_app.config["IDLE_TIMEOUT_SECONDS"]
+    ):
         logout_user()
         session.clear()
         flash("Session expired. Please log in again.", "warning")
@@ -126,7 +140,7 @@ def register_page():
     return render_template("auth/register.html", form=RegisterForm())
 
 
-@bp.route("/register", methods=["GET", "POST"])
+@bp.post("/register")
 @limiter.limit("3 per minute")
 def register_submit():
     """Create a new user with an Argon2id hash."""
@@ -147,7 +161,7 @@ def register_submit():
         return render_template("auth/register.html", form=form), 400
 
     if db.session.execute(
-        db.select(User).filter_by(username=username)
+        db.select(User).where(db.func.lower(User.username) == username.lower())
     ).scalar_one_or_none():
         flash("That username is already taken.", "error")
         return render_template("auth/register.html", form=form), 400
@@ -157,10 +171,15 @@ def register_submit():
         password_hash=hash_password(password, current_app.config["PASSWORD_PEPPER"]),
         role="analyst",
     )
-    db.session.add(user)
-    db.session.flush()  # assign user.id so the audit row can reference it
-    log_event("register", user_id=user.id, details={"username": username})
-    db.session.commit()
+    try:
+        db.session.add(user)
+        db.session.flush()  # assign user.id so the audit row can reference it
+        log_event("register", user_id=user.id, details={"username": username})
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash("That username is already taken.", "error")
+        return render_template("auth/register.html", form=form), 400
 
     flash("Account created. Please log in.", "success")
     return redirect(url_for("auth.login_page"))
@@ -173,7 +192,7 @@ def login_page():
 
 
 
-@bp.route("/login", methods=["GET", "POST"])
+@bp.post("/login")
 @limiter.limit("5 per minute")
 def login_submit():
     """Verify username+password; then either go to MFA or finish login."""
@@ -238,6 +257,7 @@ def login_submit():
         session.clear()
         session["pending_user_id"] = user.id
         session["pending_started"] = _now().isoformat()
+        session["pending_pwd_fp"] = password_fingerprint(user.password_hash)
         return redirect(url_for("auth.login_mfa_page"))
 
     # No MFA: finish login now.
@@ -300,6 +320,14 @@ def login_mfa_submit():
     ):
         _clear_pending()
         flash("Invalid username or password.", "error")
+        return redirect(url_for("auth.login_page"))
+
+    pending_fp = session.get("pending_pwd_fp")
+    if not pending_fp or not hmac.compare_digest(
+        pending_fp, password_fingerprint(user.password_hash)
+    ):
+        _clear_pending()
+        flash("Verification window expired. Please log in again.", "warning")
         return redirect(url_for("auth.login_page"))
 
     code = form.code.data.strip()
@@ -398,9 +426,13 @@ def mfa_setup_page():
         flash("MFA is already enabled.", "info")
         return redirect(url_for("auth.dashboard"))
 
-    secret = new_totp_secret()
-    # Stash the not-yet-confirmed secret in the session so the POST can verify it.
-    session["pending_mfa_secret"] = secret
+    secret = session.get("pending_mfa_secret")
+    if not secret:
+        secret = new_totp_secret()
+        # Stash the not-yet-confirmed secret in the session so refreshes preserve it.
+        session["pending_mfa_secret"] = secret
+        log_event("mfa_setup_started", user_id=current_user.id, details={})
+        db.session.commit()
     uri = provisioning_uri(secret, current_user.username)
     return render_template(
         "auth/mfa_setup.html",
@@ -437,6 +469,8 @@ def mfa_setup_submit():
 
     ok, step = verify_totp(secret, form.code.data.strip(), -1)
     if not ok:
+        log_event("mfa_setup_failed", user_id=current_user.id, details={})
+        db.session.commit()
         flash("That code was not valid. Try again.", "error")
         return (
             render_template(

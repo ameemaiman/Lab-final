@@ -3,6 +3,18 @@
 {% block content %}
   <h1>Dashboard</h1>
   <p>Welcome, <strong>{{ user.username }}</strong>. Your role: <strong>{{ user.role }}</strong>.</p>
+  <p style="display:flex; flex-wrap:wrap; gap:0.75rem; margin:1.25rem 0;">
+    <a class="btn" href="{{ url_for('live.index') }}">Live Firewall</a>
+    <a class="btn btn-secondary" href="{{ url_for('suite.list_suites') }}">Test Suites</a>
+    <a class="btn btn-secondary" href="{{ url_for('runner.list_runs') }}">Test Runs</a>
+    <a class="btn btn-secondary" href="{{ url_for('registry.list_models') }}">Models</a>
+    <a class="btn btn-secondary" href="{{ url_for('compare.index') }}">Compare Runs</a>
+    {% if user.role == 'admin' and user.mfa_enabled %}
+      <a class="btn btn-secondary" href="{{ url_for('admin.users_page') }}">Users</a>
+      <a class="btn btn-secondary" href="{{ url_for('registry.admin_models') }}">Manage Models</a>
+      <a class="btn btn-secondary" href="{{ url_for('audit.list_events') }}">Audit Log</a>
+    {% endif %}
+  </p>
   <form method="post" action="{{ url_for('auth.logout_submit') }}" class="form">
     {{ logout_form.hidden_tag() }}
     <button type="submit">Log out</button>

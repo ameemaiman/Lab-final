@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
   <h1>Account</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <p>Logged in as <strong>{{ user["full_name"] }}</strong> ({{ user["username"] }}).</p>
   <table>
     <thead><tr><th>number</th><th>balance</th></tr></thead>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Models – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>Registered Models</h1>
   <table class="data-table">
@@ -11,8 +12,16 @@
           <td>{{ m.type }}</td>
           <td>{{ m.threshold }}</td>
           <td>{{ m.status }}</td>
-          <td><a href="{{ url_for('registry.try_model_page', model_id=m.id) }}">Try</a></td>
+          <td>
+            {% if m.status == 'active' %}
+              <a href="{{ url_for('registry.try_model_page', model_id=m.id) }}">Try</a>
+            {% else %}
+              <span style="color: var(--text-muted);">Disabled</span>
+            {% endif %}
+          </td>
         </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty-state">No models available yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>

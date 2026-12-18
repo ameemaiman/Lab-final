@@ -52,14 +52,22 @@ def needs_rehash(stored_hash: str) -> bool:
         return True
 
 
+def password_fingerprint(stored_hash: str) -> str:
+    """Return a non-sensitive SHA-256 fingerprint for session invalidation on password change."""
+    return hashlib.sha256(stored_hash.encode("utf-8")).hexdigest()
+
+
+# Precomputed once at import time so unknown-user timing matches verify_password()
+# without generating a fresh Argon2id hash on every request.
+_DUMMY_HASH = _HASHER.hash("dummy-not-a-real-password")
+
+
 def dummy_verify(pepper: str) -> None:
-    """Perform a throwaway Argon2id verification to equalise response time."""
-    _HASHER.verify(
-        "$argon2id$v=19$m=65536,t=3,p=4$"
-        "AAAAAAAAAAAAAAAAAAAAAA$"
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        _peppered("dummy-password", pepper),
-    ) if False else _HASHER.hash("dummy-password")
+    """Verify against a precomputed Argon2id hash to equalise unknown-user response time."""
+    try:
+        _HASHER.verify(_DUMMY_HASH, _peppered("dummy-password", pepper))
+    except (VerifyMismatchError, InvalidHashError):
+        pass
 
 
 def validate_password(password: str, username: str) -> str | None:

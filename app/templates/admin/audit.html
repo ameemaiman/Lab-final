@@ -5,9 +5,9 @@
 
   {% if last_verified %}
     {% if last_verified.ok %}
-      <p class="flash flash-success">Last verification: chain intact.</p>
+      <p class="flash flash-success">Last verification: {{ last_verified.message or "chain intact." }}</p>
     {% else %}
-      <p class="flash flash-error">Last verification: chain broken at entry id {{ last_verified.first_bad_id }}.</p>
+      <p class="flash flash-error">Last verification: {{ last_verified.message or ("chain broken at entry id " ~ last_verified.first_bad_id ~ ".") }}</p>
     {% endif %}
   {% endif %}
 
@@ -16,7 +16,7 @@
     <button type="submit">Verify chain</button>
   </form>
 
-  <form method="get" action="{{ url_for('audit.list_events') }}" class="form" style="flex-direction:row; align-items:end; gap:0.5rem; max-width:36rem;">
+  <form method="get" action="{{ url_for('audit.list_events') }}" class="form" style="flex-direction:row; align-items:end; gap:0.5rem; max-width:48rem;">
     <label style="flex-direction:row; align-items:center; gap:0.5rem;">
       Filter event type
       <select name="event_type">
@@ -25,6 +25,10 @@
           <option value="{{ t }}" {% if t == event_type %}selected{% endif %}>{{ t }}</option>
         {% endfor %}
       </select>
+    </label>
+    <label style="flex-direction:row; align-items:center; gap:0.5rem;">
+      User ID
+      <input type="text" name="user_id" value="{{ selected_user_id or '' }}" size="6" placeholder="all">
     </label>
     <button type="submit">Apply</button>
   </form>
@@ -49,6 +53,8 @@
           <td><code>{{ r.details }}</code></td>
           <td title="{{ r.entry_hash }}">{{ r.entry_hash[:12] }}…</td>
         </tr>
+      {% else %}
+        <tr><td colspan="7" class="empty-state">No audit events match the current filter.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -56,10 +62,10 @@
   {% set last_page = ((total - 1) // page_size) + 1 if total else 1 %}
   <p>
     {% if page > 1 %}
-      <a href="{{ url_for('audit.list_events', event_type=event_type, page=page-1) }}">« Newer</a>
+      <a href="{{ url_for('audit.list_events', event_type=event_type, user_id=selected_user_id, page=page-1) }}">« Newer</a>
     {% endif %}
     {% if page < last_page %}
-      <a href="{{ url_for('audit.list_events', event_type=event_type, page=page+1) }}">Older »</a>
+      <a href="{{ url_for('audit.list_events', event_type=event_type, user_id=selected_user_id, page=page+1) }}">Older »</a>
     {% endif %}
   </p>
 {% endblock %}

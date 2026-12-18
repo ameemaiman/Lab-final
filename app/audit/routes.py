@@ -1,12 +1,12 @@
 """Admin-only audit log viewer and verifier."""
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from flask_login import current_user, login_required
 
-from ..auth.decorators import role_required
+from ..auth.policy import policy_required
 from ..extensions import db
 from ..models import AuditLog, User
-from .service import verify_chain
+from .service import log_event, verify_chain_detailed
 
 bp = Blueprint("audit", __name__, url_prefix="/admin/audit")
 
@@ -15,10 +15,18 @@ PAGE_SIZE = 50
 
 @bp.get("")
 @login_required
-@role_required("admin")
+@policy_required("audit.view")
 def list_events():
-    """List audit events newest-first with optional event_type filter."""
+    """List audit events newest-first with optional event_type and user_id filters."""
     event_type = (request.args.get("event_type") or "").strip()
+    raw_user_id = (request.args.get("user_id") or "").strip()
+    selected_user_id: int | None = None
+    if raw_user_id:
+        try:
+            selected_user_id = int(raw_user_id)
+        except ValueError:
+            abort(400)
+
     try:
         page = max(int(request.args.get("page", "1") or "1"), 1)
     except ValueError:
@@ -27,6 +35,8 @@ def list_events():
     stmt = db.select(AuditLog).order_by(AuditLog.id.desc())
     if event_type:
         stmt = stmt.where(AuditLog.event_type == event_type)
+    if selected_user_id is not None:
+        stmt = stmt.where(AuditLog.user_id == selected_user_id)
 
     total = db.session.execute(
         db.select(db.func.count()).select_from(stmt.subquery())
@@ -51,6 +61,7 @@ def list_events():
         page_size=PAGE_SIZE,
         total=total,
         event_type=event_type,
+        selected_user_id=raw_user_id,
         all_types=all_types,
         last_verified=session_last_verified(),
     )
@@ -58,22 +69,29 @@ def list_events():
 
 def session_last_verified():
     """Read the last verification result from the session (None if absent)."""
-    from flask import session
-
     return session.get("audit_last_verified")
 
 
 @bp.post("/verify")
 @login_required
-@role_required("admin")
+@policy_required("audit.verify")
 def verify():
-    """Verify the chain and flash the result."""
-    from flask import session
-
-    ok, first_bad = verify_chain()
-    session["audit_last_verified"] = {"ok": ok, "first_bad_id": first_bad}
-    if ok:
+    """Verify the chain, audit the verification attempt, and flash the result."""
+    report = verify_chain_detailed()
+    session["audit_last_verified"] = report
+    log_event(
+        "audit_verified",
+        user_id=current_user.id,
+        details={
+            "ok": report["ok"],
+            "checked_count": report["checked_count"],
+            "first_bad_id": report["first_bad_id"],
+            "failure_type": report["failure_type"],
+        },
+        commit=True,
+    )
+    if report["ok"]:
         flash("Chain intact.", "success")
     else:
-        flash(f"Chain broken at entry id {first_bad}.", "error")
+        flash(report["message"], "error")
     return redirect(url_for("audit.list_events"))

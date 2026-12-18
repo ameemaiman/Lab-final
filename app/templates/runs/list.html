@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Test Runs – ML-WAF Test Bench{% endblock %}
 {% block content %}
   <h1>Test Runs</h1>
   <p><a href="{{ url_for('runner.new_run') }}" class="btn">Start New Run</a></p>
@@ -16,6 +17,8 @@
           <td>{{ r.n_done }} / {{ r.n_total }}</td>
           <td>{{ r.started_at.strftime('%H:%M:%S') if r.started_at else '-' }}</td>
         </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty-state">No test runs yet. Start one to evaluate a model.</td></tr>
       {% endfor %}
     </tbody>
   </table>
